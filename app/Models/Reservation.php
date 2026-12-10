@@ -32,6 +32,7 @@ class Reservation extends Model
         'start_time',
         'end_time',
         'reservation_status',
+        'payment_due_at',
         'subtotal',
         'service_rate_percent',
         'service_amount',
@@ -46,6 +47,7 @@ class Reservation extends Model
         return [
             'guest_count' => 'integer',
             'reservation_date' => 'date',
+            'payment_due_at' => 'datetime',
             'subtotal' => 'decimal:2',
             'service_rate_percent' => 'decimal:2',
             'service_amount' => 'decimal:2',
@@ -72,7 +74,8 @@ class Reservation extends Model
 
     public function tables(): BelongsToMany
     {
-        return $this->belongsToMany(Table::class, 'reservation_tables', 'reservations_id', 'tables_id');
+        return $this->belongsToMany(Table::class, 'reservation_tables', 'reservations_id', 'tables_id')
+            ->withPivot('booked_seats');
     }
 
     public function items(): HasMany

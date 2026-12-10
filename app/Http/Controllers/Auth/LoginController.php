@@ -50,6 +50,7 @@ class LoginController extends Controller
         $csrfToken = $request->session()->token();
         Auth::guard($portal['guard'])->login($user, $request->boolean('remember'));
         $request->session()->put('_token', $csrfToken);
+        $request->session()->put("last_activity_at.{$portal['guard']}", now()->timestamp);
 
         return redirect()->route($portal['route']);
     }
@@ -66,10 +67,20 @@ class LoginController extends Controller
 
         if ($guard) {
             Auth::guard($guard)->logout();
+            $request->session()->forget("last_activity_at.{$guard}");
         } else {
             foreach (['admin', 'manager', 'finance', 'cashier', 'web'] as $g) {
                 Auth::guard($g)->logout();
+                $request->session()->forget("last_activity_at.{$g}");
             }
+        }
+
+        if ($request->boolean('idle')) {
+            $mins = app(\App\Services\ReservationSettings::class)->idleTimeoutMinutes();
+
+            return redirect()
+                ->route('login', ['idle' => 1])
+                ->with('idle_logout', "Sesi Anda berakhir otomatis karena tidak ada aktivitas selama {$mins} menit. Silakan masuk kembali.");
         }
 
         return redirect()->route('login');

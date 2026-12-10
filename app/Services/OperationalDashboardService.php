@@ -82,6 +82,7 @@ class OperationalDashboardService
         return [
             [
                 'letter' => 'R',
+                'icon' => 'calendar',
                 'tone' => 'blue',
                 'label' => __('manager.stat_res_label'),
                 'value' => (string) ($confirmed + $waiting),
@@ -89,6 +90,7 @@ class OperationalDashboardService
             ],
             [
                 'letter' => 'P',
+                'icon' => 'clock',
                 'tone' => 'amber',
                 'label' => __('manager.stat_cancel_label'),
                 'value' => (string) $pendingCancel,
@@ -96,6 +98,7 @@ class OperationalDashboardService
             ],
             [
                 'letter' => 'P',
+                'icon' => 'wallet',
                 'tone' => 'green',
                 'label' => __('manager.stat_paid_label'),
                 'value' => $this->rupiahShort($revenue['total']),
@@ -103,6 +106,7 @@ class OperationalDashboardService
             ],
             [
                 'letter' => 'T',
+                'icon' => 'users',
                 'tone' => 'blue',
                 'label' => __('manager.stat_guests_label'),
                 'value' => (string) $guests,
@@ -151,12 +155,15 @@ class OperationalDashboardService
     /** @param list<int> $effectiveOutletIds */
     private function revenue(array $effectiveOutletIds): array
     {
-        $from = now()->subDays(6)->startOfDay();
+        $tz = config('reservation.timezone', 'Asia/Jakarta');
+        $today = now($tz);
+        $weekStart = $today->copy()->startOfWeek(Carbon::MONDAY);
+        $weekEnd = $weekStart->copy()->addDays(6)->endOfDay();
         $loc = app()->getLocale();
 
         $paid = fn () => Payment::query()
             ->where('payment_status', 'paid')
-            ->whereRaw('COALESCE(verified_at, created_at) >= ?', [$from])
+            ->whereRaw('COALESCE(verified_at, created_at) BETWEEN ? AND ?', [$weekStart, $weekEnd])
             ->whereHas('reservation', function (Builder $r) use ($effectiveOutletIds): void {
                 $r->where('reservation_status', '<>', 'cancelled')
                     ->whereIn('outlets_id', $effectiveOutletIds);
@@ -170,19 +177,28 @@ class OperationalDashboardService
         $bars = [];
         $total = 0.0;
 
-        for ($i = 6; $i >= 0; $i--) {
-            $date = now()->subDays($i);
+        for ($i = 0; $i < 7; $i++) {
+            $date = $weekStart->copy()->addDays($i);
             $value = (float) ($perDay[$date->toDateString()] ?? 0);
             $total += $value;
 
             $bars[] = [
+                'iso_day' => $date->dayOfWeekIso,
                 'day' => $date->copy()->locale($loc)->translatedFormat('D'),
+                'date' => $date->format('d/m'),
+                'full_date' => $date->toDateString(),
                 'value' => $value,
                 'label' => $this->rupiahShort($value),
             ];
         }
 
-        return ['bars' => $bars, 'total' => $total, 'count' => $paid()->count()];
+        return [
+            'bars' => $bars,
+            'total' => $total,
+            'count' => $paid()->count(),
+            'week_start' => $weekStart,
+            'week_end' => $weekStart->copy()->addDays(6),
+        ];
     }
 
     private function rates(?Outlet $selected, $outlets): array
@@ -220,19 +236,46 @@ class OperationalDashboardService
             ->get()
             ->map(function (AuditLog $log) use ($loc) {
                 $at = Carbon::parse($log->created_at);
-                $type = Str::singular(Str::snake(class_basename((string) $log->entity_type)));
                 $action = strtolower((string) $log->action);
-                $verb = Str::afterLast($action, '_');
+                $friendlyMap = [
+                    'admin_hero_updated' => 'Teks Hero beranda diperbarui',
+                    'manager_hero_updated' => 'Teks Hero beranda diperbarui',
+                    'admin_hero_slides_added' => 'Slide Hero beranda ditambahkan',
+                    'manager_hero_slides_added' => 'Slide Hero beranda ditambahkan',
+                    'admin_hero_slide_toggled' => 'Status slide Hero diubah',
+                    'manager_hero_slide_toggled' => 'Status slide Hero diubah',
+                    'admin_hero_slide_deleted' => 'Slide Hero beranda dihapus',
+                    'manager_hero_slide_deleted' => 'Slide Hero beranda dihapus',
+                    'admin_hero_reset' => 'Hero beranda dikembalikan ke default',
+                    'manager_hero_reset' => 'Hero beranda dikembalikan ke default',
+                    'reservation_completed' => 'Kunjungan reservasi selesai',
+                    'reservation_marked_no_show' => 'Reservasi ditandai No-show',
+                    'reservation_checkin_recorded' => 'Kedatangan tamu dicatat',
+                    'reservation_checkin_rejected_quota_full' => 'Scan QR ditolak (kuota reservasi penuh)',
+                    'reservation_tables_assigned' => 'Meja reservasi ditetapkan Kasir',
+                    'admin_configuration_updated' => 'Konfigurasi sistem diperbarui',
+                    'admin_bank_account_saved' => 'Rekening bank pembayaran disimpan',
+                    'admin_bank_account_toggled' => 'Status rekening bank diubah',
+                    'admin_bank_account_deleted' => 'Rekening bank pembayaran dihapus',
+                ];
 
-                $entityKey = 'manager.ent_' . $type;
-                $verbKey = 'manager.verb_' . $verb;
+                if (isset($friendlyMap[$action])) {
+                    $text = $friendlyMap[$action];
+                } else {
+                    $type = Str::singular(Str::snake(class_basename((string) $log->entity_type)));
+                    $verb = Str::afterLast($action, '_');
 
-                $entity = Lang::has($entityKey) ? __($entityKey) : Str::headline($type);
-                $verbT = Lang::has($verbKey) ? __($verbKey) : str_replace('_', ' ', $action);
+                    $entityKey = 'manager.ent_' . $type;
+                    $verbKey = 'manager.verb_' . $verb;
+
+                    $entity = Lang::has($entityKey) ? __($entityKey) : Str::headline($type);
+                    $verbT = Lang::has($verbKey) ? __($verbKey) : str_replace('_', ' ', $action);
+                    $text = $entity . ' ' . $verbT;
+                }
 
                 return [
                     'time' => $at->isToday() ? $at->format('H.i') : $at->copy()->locale($loc)->translatedFormat('d M'),
-                    'text' => $entity . ' ' . $verbT,
+                    'text' => $text,
                     'actor' => $log->user?->email ?? 'Sistem',
                 ];
             })

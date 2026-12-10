@@ -106,7 +106,7 @@
 <section class="admin-card ar-detail-head">
     <div class="ar-detail-head-top">
         <div>
-            <p class="ar-eyebrow" style="margin:0">Detail reservasi</p>
+            <p class="ar-eyebrow" style="margin:0">{{ __('admin.reservation_detail') }}</p>
             <h1 translate="no">{{ $selected->customer_name }}</h1>
             <div class="ar-muted"><span translate="no">{{ $selected->reservation_code }}</span> • {{ $selected->outlet?->name }} • dibuat {{ $selected->created_at?->locale(app()->getLocale())->translatedFormat('d M Y H.i') }}</div>
         </div>

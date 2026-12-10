@@ -8,6 +8,7 @@ use App\Models\CheckIn;
 use App\Models\Reservation;
 use App\Models\ReservationQrToken;
 use App\Services\OutletAccess;
+use App\Services\ReservationAvailability;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,11 +16,28 @@ use Illuminate\Validation\ValidationException;
 
 class CheckInController extends Controller
 {
+    public const QR_BATCH_TTL_SECONDS = 900;
+
+    public static function qrBatchSessionKey(int $reservationId): string
+    {
+        return 'cashier_qr_batch_verified.' . $reservationId;
+    }
+
+    public static function isQrVerifiedForBatch(Request $request, int $reservationId): bool
+    {
+        $ts = (int) $request->session()->get(self::qrBatchSessionKey($reservationId), 0);
+
+        return $ts > 0 && (now()->timestamp - $ts) <= self::QR_BATCH_TTL_SECONDS;
+    }
+
     public function scan(Request $request, OutletAccess $outletAccess): RedirectResponse
     {
         $input = trim((string) $request->input('qr_token', ''));
         $request->merge(['qr_token' => $input]);
-        $request->validate(['qr_token' => ['required', 'string', 'min:3', 'max:100']]);
+        $request->validate([
+            'qr_token' => ['required', 'string', 'min:3', 'max:100'],
+            'expected_reservation_id' => ['nullable', 'integer', 'min:1'],
+        ]);
 
         $reservation = null;
         $qr = null;
@@ -47,6 +65,67 @@ class CheckInController extends Controller
         }
 
         $outletAccess->assertCanAccess($request->user(), (int) $reservation->outlets_id);
+        $reservation->load(['outlet', 'tables.area', 'checkIns', 'latestPayment', 'qrToken']);
+        $qr = $reservation->qrToken ?? $qr;
+
+        $expectedId = $request->integer('expected_reservation_id');
+        if ($expectedId > 0 && (int) $reservation->reservations_id !== $expectedId) {
+            $expected = Reservation::find($expectedId);
+            if ($expected) {
+                $outletAccess->assertCanAccess($request->user(), (int) $expected->outlets_id);
+
+                return redirect()
+                    ->route('cashier.reservations.show', ['reservation' => $expected->reservations_id])
+                    ->with('checkin_qr_mismatch', [
+                        'scanned_id' => $reservation->reservations_id,
+                        'scanned_code' => $reservation->reservation_code,
+                        'scanned_name' => $reservation->customer_name,
+                    ])
+                    ->withErrors([
+                        'qr_token' => "QR Tidak Cocok! QR yang dipindai milik reservasi lain ({$reservation->reservation_code} a.n. {$reservation->customer_name}), bukan rombongan {$expected->customer_name} ({$expected->reservation_code}).",
+                    ]);
+            }
+        }
+
+        $arrivedCount = (int) ($reservation->checkIns->max('cumulative_guest_count') ?? 0);
+        $guestCount = (int) $reservation->guest_count;
+
+        if (
+            $reservation->reservation_status === 'checked_in'
+            || ($guestCount > 0 && $arrivedCount >= $guestCount)
+            || $reservation->reservation_status === 'completed'
+        ) {
+            $request->session()->forget(self::qrBatchSessionKey((int) $reservation->reservations_id));
+
+            AuditLog::create([
+                'users_id' => $request->user()?->users_id,
+                'action' => 'reservation_checkin_rejected_quota_full',
+                'entity_type' => 'reservation',
+                'entity_id' => $reservation->reservations_id,
+                'new_values' => [
+                    'reservation_code' => $reservation->reservation_code,
+                    'guest_count' => $guestCount,
+                    'arrived_count' => $arrivedCount,
+                    'reservation_status' => $reservation->reservation_status,
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            $rejectionReason = ($guestCount > 0 && $arrivedCount >= $guestCount)
+                ? "QR Ditolak Otomatis — Kuota reservasi {$reservation->reservation_code} sudah penuh ({$arrivedCount}/{$guestCount} tamu telah masuk). Tamu di luar jumlah reservasi tidak dapat masuk menggunakan QR ini; silakan arahkan ke pemesanan biasa (walk-in)."
+                : "QR Ditolak Otomatis — Kunjungan reservasi {$reservation->reservation_code} sudah ditutup ({$arrivedCount}/{$guestCount} tamu). Tamu tambahan silakan diarahkan ke pemesanan biasa (walk-in).";
+
+            return redirect()
+                ->route('cashier.reservations.show', ['reservation' => $reservation->reservations_id])
+                ->with('checkin_quota_rejected', [
+                    'reason' => $rejectionReason,
+                    'arrived_count' => $arrivedCount,
+                    'guest_count' => $guestCount,
+                    'rejected_at' => now(config('reservation.timezone', 'Asia/Jakarta'))->format('H.i'),
+                ])
+                ->withErrors(['qr_token' => $rejectionReason]);
+        }
 
         if (($reason = $this->checkInIneligibleReason($reservation, $qr, $byToken)) !== null) {
             return redirect()
@@ -54,21 +133,39 @@ class CheckInController extends Controller
                 ->withErrors(['qr_token' => $reason]);
         }
 
+        $remaining = max(0, $guestCount - $arrivedCount);
+        $nextBatch = $reservation->checkIns->count() + 1;
+        $request->session()->put(self::qrBatchSessionKey((int) $reservation->reservations_id), now()->timestamp);
         $request->session()->put('cashier_checkin_reservation_id', (int) $reservation->reservations_id);
 
-        return redirect()
-            ->route('cashier.reservations.show', ['reservation' => $reservation->reservations_id])
-            ->with('checkin_scan_success', 'Reservasi terverifikasi. Periksa detail dan catat jumlah tamu yang hadir.');
+        return redirect(
+            route('cashier.reservations.show', ['reservation' => $reservation->reservations_id]) . '#checkin-card'
+        )->with(
+            'checkin_scan_success',
+            "QR Terverifikasi untuk Kloter ke-{$nextBatch}! Masukkan jumlah rombongan yang baru tiba sekarang (sisa kuota {$remaining} dari {$guestCount} orang).",
+        );
     }
 
     public function record(Request $request, Reservation $reservation, OutletAccess $outletAccess): RedirectResponse
     {
+        $outletAccess->assertCanAccess($request->user(), (int) $reservation->outlets_id);
+
+        if (! self::isQrVerifiedForBatch($request, (int) $reservation->reservations_id)) {
+            throw ValidationException::withMessages([
+                'guest_count_arrived' => 'Wajib memindai QR reservasi tamu terlebih dahulu untuk memverifikasi rombongan yang baru datang.',
+            ]);
+        }
+
         $data = $request->validate([
             'guest_count_arrived' => ['required', 'integer', 'min:1', 'max:50'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
-        DB::transaction(function () use ($request, $reservation, $outletAccess, $data): void {
+        $batchNumber = 1;
+        $arrivedNow = (int) $data['guest_count_arrived'];
+        $cumulative = 0;
+
+        DB::transaction(function () use ($request, $reservation, $outletAccess, $data, &$batchNumber, &$cumulative, $arrivedNow): void {
             $locked = Reservation::whereKey($reservation->getKey())->lockForUpdate()->firstOrFail();
             $outletAccess->assertCanAccess($request->user(), (int) $locked->outlets_id);
             $locked->load(['latestPayment', 'qrToken']);
@@ -80,21 +177,25 @@ class CheckInController extends Controller
             }
 
             $previous = (int) $locked->checkIns()->max('cumulative_guest_count');
-            $cumulative = $previous + (int) $data['guest_count_arrived'];
+            $batchNumber = (int) $locked->checkIns()->count() + 1;
+            $remainingBefore = max(0, (int) $locked->guest_count - $previous);
+            $cumulative = $previous + $arrivedNow;
             if ($cumulative > (int) $locked->guest_count) {
+                $excess = $cumulative - (int) $locked->guest_count;
                 throw ValidationException::withMessages([
-                    'guest_count_arrived' => 'Jumlah kumulatif tamu hadir tidak boleh melebihi jumlah tamu reservasi.',
+                    'guest_count_arrived' => "Melebihi sisa kuota reservasi! Sisa kuota hanya {$remainingBefore} orang (dari total {$locked->guest_count} orang). Kelebihan {$excess} orang silakan diarahkan ke pemesanan biasa (walk-in).",
                 ]);
             }
 
             $checkIn = CheckIn::create([
                 'reservations_id' => $locked->reservations_id,
                 'users_id_checked_in_by' => $request->user()->users_id,
-                'guest_count_arrived' => (int) $data['guest_count_arrived'],
+                'guest_count_arrived' => $arrivedNow,
                 'cumulative_guest_count' => $cumulative,
                 'checked_in_at' => now(config('reservation.timezone')),
                 'notes' => $data['notes'] ?? null,
             ]);
+            $oldStatus = $locked->reservation_status;
             $newStatus = $cumulative === (int) $locked->guest_count ? 'checked_in' : 'partially_arrived';
             $locked->update(['reservation_status' => $newStatus]);
 
@@ -103,16 +204,37 @@ class CheckInController extends Controller
                 'action' => 'reservation_checkin_recorded',
                 'entity_type' => 'check_in',
                 'entity_id' => $checkIn->check_ins_id,
-                'old_values' => ['reservation_status' => $reservation->reservation_status, 'cumulative_guest_count' => $previous],
-                'new_values' => ['reservation_code' => $locked->reservation_code, 'reservation_status' => $newStatus, 'cumulative_guest_count' => $cumulative],
+                'old_values' => ['reservation_status' => $oldStatus, 'cumulative_guest_count' => $previous],
+                'new_values' => [
+                    'reservation_code' => $locked->reservation_code,
+                    'reservation_status' => $newStatus,
+                    'batch_number' => $batchNumber,
+                    'guest_count_arrived' => $arrivedNow,
+                    'cumulative_guest_count' => $cumulative,
+                ],
                 'ip_address' => $request->ip(),
                 'user_agent' => $request->userAgent(),
             ]);
         });
 
+        $request->session()->forget(self::qrBatchSessionKey((int) $reservation->reservations_id));
         $request->session()->put('cashier_checkin_reservation_id', (int) $reservation->reservations_id);
 
-        return $this->redirectAfterCheckIn($request, $reservation);
+        $reservation->refresh()->load(['tables.area', 'eventContent']);
+        $tableDirection = $reservation->tables->isNotEmpty()
+            ? 'Arahkan rombongan ini ke Meja ' . $reservation->tables->map(fn ($t) => $t->table_code . ($t->area ? ' (' . $t->area->name . ')' : ''))->implode(', ') . '.'
+            : (($reservation->eventContent && ! $reservation->eventContent->requires_table)
+                ? 'Arahkan tamu ke area event.'
+                : 'Tetapkan meja rombongan pada panel kiri lalu arahkan tamu ke meja.');
+
+        if ($cumulative >= (int) $reservation->guest_count) {
+            $msg = "Kloter ke-{$batchNumber} (+{$arrivedNow} orang) tercatat — KUOTA PENUH ({$cumulative}/{$reservation->guest_count} tamu hadir). {$tableDirection} Scan QR tambahan otomatis akan ditolak.";
+        } else {
+            $remAfter = (int) $reservation->guest_count - $cumulative;
+            $msg = "Kloter ke-{$batchNumber} (+{$arrivedNow} orang) tercatat — total {$cumulative}/{$reservation->guest_count} hadir (sisa kuota {$remAfter} orang). {$tableDirection}";
+        }
+
+        return $this->redirectAfterCheckIn($request, $reservation, $msg);
     }
 
     public function complete(Request $request, Reservation $reservation, OutletAccess $outletAccess): RedirectResponse
@@ -146,10 +268,12 @@ class CheckInController extends Controller
             ]);
         });
 
+        $request->session()->forget(self::qrBatchSessionKey((int) $reservation->reservations_id));
+
         return $this->redirectAfterCheckIn(
             $request,
             $reservation,
-            'Kunjungan reservasi ' . $reservation->reservation_code . ' telah ditandai selesai.',
+            __('portal.checkout_success', ['code' => $reservation->reservation_code]),
         );
     }
 
@@ -187,6 +311,118 @@ class CheckInController extends Controller
             $request,
             $reservation,
             'Reservasi ' . $reservation->reservation_code . ' ditandai tidak hadir (No-show).',
+        );
+    }
+
+    public function assignTables(
+        Request $request,
+        Reservation $reservation,
+        OutletAccess $outletAccess,
+        ReservationAvailability $availability,
+    ): RedirectResponse {
+        $data = $request->validate([
+            'mode' => ['required', 'in:auto,manual'],
+            'area_id' => ['nullable', 'integer'],
+            'table_ids' => ['nullable', 'array'],
+            'table_ids.*' => ['integer'],
+        ]);
+
+        $assignedLabel = '';
+        $assignedSeats = 0;
+
+        DB::transaction(function () use ($request, $reservation, $outletAccess, $availability, $data, &$assignedLabel, &$assignedSeats): void {
+            $locked = Reservation::with(['tables.area', 'eventContent'])
+                ->whereKey($reservation->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $outletAccess->assertCanAccess($request->user(), (int) $locked->outlets_id);
+
+            if (in_array($locked->reservation_status, ['cancelled', 'completed', 'no_show', 'expired'], true)) {
+                throw ValidationException::withMessages([
+                    'table_ids' => 'Meja tidak dapat diubah pada reservasi yang sudah ditutup atau dibatalkan.',
+                ]);
+            }
+
+            $unoccupied = $availability->unoccupiedTables(
+                (int) $locked->outlets_id,
+                null,
+                $locked->reservation_date->toDateString(),
+                (string) $locked->start_time,
+                (string) $locked->end_time,
+                (int) $locked->reservations_id,
+            );
+
+            $guestCount = (int) $locked->guest_count;
+
+            if ($data['mode'] === 'auto') {
+                $preferredAreaId = ! empty($data['area_id']) ? (int) $data['area_id'] : null;
+                $chosen = $availability->pickTablesForGroup($unoccupied, $guestCount, $preferredAreaId, true);
+                if ($chosen->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'table_ids' => "Tidak cukup meja kosong pada jadwal ini untuk menampung {$guestCount} tamu.",
+                    ]);
+                }
+            } else {
+                $requestedIds = collect($data['table_ids'] ?? [])
+                    ->map(fn ($id) => (int) $id)
+                    ->filter(fn ($id) => $id > 0)
+                    ->unique()
+                    ->values();
+
+                if ($requestedIds->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'table_ids' => 'Pilih minimal satu meja untuk ditetapkan.',
+                    ]);
+                }
+
+                $unoccupiedMap = $unoccupied->keyBy('tables_id');
+                $chosen = $requestedIds->map(fn ($id) => $unoccupiedMap->get($id))->filter()->values();
+
+                if ($chosen->count() !== $requestedIds->count()) {
+                    throw ValidationException::withMessages([
+                        'table_ids' => 'Sebagian meja yang dipilih sudah terpakai atau tidak tersedia pada jadwal ini.',
+                    ]);
+                }
+
+                $totalCapacity = (int) $chosen->sum('capacity');
+                if ($totalCapacity < $guestCount) {
+                    throw ValidationException::withMessages([
+                        'table_ids' => "Total kapasitas meja terpilih ({$totalCapacity} kursi) masih kurang dari jumlah tamu ({$guestCount} orang).",
+                    ]);
+                }
+            }
+
+            $oldCodes = $locked->tables->pluck('table_code')->values()->all();
+            $locked->tables()->sync($chosen->pluck('tables_id')->all());
+            $newCodes = $chosen->pluck('table_code')->values()->all();
+
+            $assignedLabel = $chosen->map(fn ($t) => $t->table_code . ($t->area ? ' (' . $t->area->name . ')' : ''))->implode(', ');
+            $assignedSeats = (int) $chosen->sum('capacity');
+
+            AuditLog::create([
+                'users_id' => $request->user()->users_id,
+                'action' => 'reservation_tables_assigned',
+                'entity_type' => 'reservation',
+                'entity_id' => $locked->reservations_id,
+                'old_values' => ['tables' => $oldCodes],
+                'new_values' => [
+                    'reservation_code' => $locked->reservation_code,
+                    'mode' => $data['mode'],
+                    'tables' => $newCodes,
+                    'total_capacity' => $assignedSeats,
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+        });
+
+        $prefix = $data['mode'] === 'auto' ? 'Meja berhasil dipilihkan otomatis: ' : 'Penetapan meja berhasil disimpan: ';
+
+        return $this->redirectAfterCheckIn(
+            $request,
+            $reservation,
+            $prefix . 'Meja ' . $assignedLabel . " (total {$assignedSeats} kursi).",
         );
     }
 

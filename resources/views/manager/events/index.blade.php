@@ -26,11 +26,27 @@
         @if (session('success'))
             <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('success') }}</div>
         @endif
+        @if (session('error'))
+            <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{{ session('error') }}</div>
+        @endif
+        @if ($errors->any())
+            <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                <ul class="list-disc pl-5">
+                    @foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach
+                </ul>
+            </div>
+        @endif
 
-        <form method="GET" action="{{ route('manager.events.index') }}" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto] xl:items-end">
+        @include('partials.backend-hero-editor', [
+            'routePrefix' => 'manager.events.hero',
+            'heroConfig' => $heroConfig,
+            'heroSlides' => $heroSlides,
+        ])
+
+        <form method="GET" action="{{ route('manager.events.index') }}" class="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
             <label class="block text-xs font-semibold text-slate-500">
                 {{ __('manager.outlet_label') }}
-                <select name="outlet" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
+                <select name="outlet" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-[#fbfcfe] px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
                     <option value="all">{{ __('manager.all_outlets') }}</option>
                     @foreach ($outlets as $outlet)
                         <option value="{{ $outlet->outlets_id }}" @selected($filters['outlet'] === (string) $outlet->outlets_id)>{{ $outlet->name }}</option>
@@ -39,7 +55,7 @@
             </label>
             <label class="block text-xs font-semibold text-slate-500">
                 {{ __('manager.event_filter_type') }}
-                <select name="type" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
+                <select name="type" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-[#fbfcfe] px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
                     <option value="all">{{ __('manager.activity_type_all') }}</option>
                     <option value="promotion" @selected($filters['type'] === 'promotion')>{{ __('manager.content_type_promotion') }}</option>
                     <option value="event" @selected($filters['type'] === 'event')>{{ __('manager.content_type_event') }}</option>
@@ -47,20 +63,20 @@
             </label>
             <label class="block text-xs font-semibold text-slate-500">
                 {{ __('manager.res_filter_status') }}
-                <select name="status" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
+                <select name="status" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-[#fbfcfe] px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
                     <option value="all">{{ __('manager.activity_type_all') }}</option>
                     @foreach (['active', 'scheduled', 'draft', 'ended', 'inactive'] as $status)
                         <option value="{{ $status }}" @selected($filters['status'] === $status)>{{ __('manager.content_status_' . $status) }}</option>
                     @endforeach
                 </select>
             </label>
-            <a href="{{ route('manager.events.index', ['outlet' => $filters['outlet'], 'type' => $filters['type'], 'status' => $filters['status'], 'create' => 1]) }}" class="inline-flex items-center justify-center gap-2 rounded-lg bg-[#201f5c] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#151442]">
+            <a href="{{ route('manager.events.index', ['outlet' => $filters['outlet'], 'type' => $filters['type'], 'status' => $filters['status'], 'create' => 1]) }}" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#201f5c] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#151442]">
                 <span class="text-lg leading-none" aria-hidden="true">+</span>{{ __('manager.event_add') }}
             </a>
         </form>
 
-        <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,.75fr)]">
-            <section class="min-h-[520px] rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+        <div class="grid items-stretch gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(310px,.85fr)]">
+            <section class="flex min-h-[520px] flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
                 <div class="flex items-center justify-between gap-3">
                     <h2 class="font-semibold text-[#151442]">{{ __('manager.event_active_content') }}</h2>
                     @if ($filters['outlet'] !== 'all')
@@ -99,10 +115,15 @@
                 @if ($contents->hasPages())
                     <div class="mt-4 border-t border-slate-100 pt-3">{{ $contents->onEachSide(1)->links() }}</div>
                 @endif
+
+                <div class="mt-auto border-t border-slate-100 pt-4">
+                    <h3 class="text-sm font-semibold text-[#151442]">{{ __('manager.event_before_publish') }}</h3>
+                    <p class="mt-2 text-xs leading-relaxed text-slate-500">{{ __('manager.event_publish_help') }}</p>
+                </div>
             </section>
 
-            <div class="space-y-4">
-                <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div class="flex min-h-0 flex-col">
+                <section class="flex-1 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h2 class="font-semibold text-[#151442]">{{ __('manager.event_preview') }}</h2>
                     @if ($contentPreview)
                         <div class="mt-4 overflow-hidden rounded-xl border border-slate-100">
@@ -128,6 +149,16 @@
                                                 Paket Rp{{ number_format((float) $contentPreview->price_per_pax, 0, ',', '.') }}/pax
                                             </span>
                                         @endif
+                                        @if ($contentPreview->allows_seat_booking)
+                                            <span class="rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-semibold text-violet-800">
+                                                🪑 Mode Pemesanan Kursi
+                                            </span>
+                                        @endif
+                                        @if ($contentPreview->uses_custom_layout)
+                                            <span class="rounded-full bg-sky-100 px-2.5 py-1 text-[11px] font-semibold text-sky-800">
+                                                🗺️ Meja & Denah Custom
+                                            </span>
+                                        @endif
                                     </div>
                                 @elseif ($contentPreview->content_type === 'promotion')
                                     <div class="mt-3 flex flex-wrap gap-2">
@@ -141,7 +172,20 @@
                                         @endif
                                     </div>
                                 @endif
-                                <a href="{{ route('manager.events.index', [...$filtersForSelection, 'edit' => $contentPreview->outlet_contents_id]) }}" class="mt-4 flex w-full items-center justify-center rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-[#201f5c] hover:bg-indigo-50">{{ __('manager.event_edit') }}</a>
+                                <div class="mt-4 flex flex-wrap gap-2">
+                                    <a href="{{ route('manager.events.index', [...$filtersForSelection, 'edit' => $contentPreview->outlet_contents_id]) }}" class="flex flex-1 items-center justify-center rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-[#201f5c] hover:bg-indigo-50">{{ __('manager.event_edit') }}</a>
+                                    <form method="POST" action="{{ route('manager.events.destroy', $contentPreview) }}"
+                                          data-confirm="Hapus '{{ $contentPreview->title }}'?" class="flex-1">
+                                        @csrf @method('DELETE')
+                                        <button type="submit" class="flex w-full items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 px-4 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-100">Hapus</button>
+                                    </form>
+                                </div>
+                                @include('partials.event-custom-layout-manager', [
+                                    'content' => $contentPreview,
+                                    'storeTableRoute' => 'manager.events.custom-tables.store',
+                                    'destroyTableRoute' => 'manager.events.custom-tables.destroy',
+                                    'destroyFloorPlanRoute' => 'manager.events.custom-floorplan.destroy',
+                                ])
                             </div>
                         </div>
                     @else
@@ -149,10 +193,6 @@
                     @endif
                 </section>
 
-                <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <h2 class="font-semibold text-[#151442]">{{ __('manager.event_before_publish') }}</h2>
-                    <p class="mt-2 text-xs leading-relaxed text-slate-500">{{ __('manager.event_publish_help') }}</p>
-                </section>
             </div>
         </div>
 
@@ -167,7 +207,7 @@
                         <a href="{{ route('manager.events.index', $filtersForSelection) }}" class="grid size-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="{{ __('manager.cancel') }}">×</a>
                     </div>
 
-                    <form method="POST" enctype="multipart/form-data" action="{{ $editingContent ? route('manager.events.update', $editingContent) : route('manager.events.store') }}" class="mt-5 space-y-4">
+                    <form method="POST" enctype="multipart/form-data" action="{{ $editingContent ? route('manager.events.update', $editingContent) : route('manager.events.store') }}" class="mt-5 space-y-4" data-crop-container>
                         @csrf
                         @if ($editingContent) @method('PUT') @endif
                         <label class="block text-sm font-medium text-slate-700">{{ __('manager.outlet_label') }}
@@ -200,6 +240,8 @@
                             $isEventType = old('content_type', $editingContent?->content_type ?? 'promotion') === 'event';
                             $reqTableChecked = old('_token') ? (bool) old('requires_table') : ($editingContent ? (bool) $editingContent->requires_table : true);
                             $reqMenuChecked = old('_token') ? (bool) old('requires_menu') : ($editingContent ? (bool) $editingContent->requires_menu : true);
+                            $seatBookingChecked = old('_token') ? (bool) old('allows_seat_booking') : ($editingContent ? (bool) $editingContent->allows_seat_booking : false);
+                            $customLayoutChecked = old('_token') ? (bool) old('uses_custom_layout') : ($editingContent ? (bool) $editingContent->uses_custom_layout : false);
                         @endphp
                         <div id="event-flow-settings" class="rounded-xl border border-slate-200 bg-slate-50 p-4">
                             <div id="event-checkboxes-wrap" class="{{ $isEventType ? '' : 'hidden' }}">
@@ -213,6 +255,30 @@
                                     <label class="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700">
                                         <input type="checkbox" name="requires_menu" value="1" @checked($reqMenuChecked) class="size-4 accent-[#201f5c]">
                                         <span>Wajib pilih menu</span>
+                                    </label>
+                                </div>
+                                {{-- Seat-booking mode --}}
+                                <div class="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2.5">
+                                    <label class="flex cursor-pointer items-start gap-2.5 text-sm text-slate-700">
+                                        <input type="checkbox" id="allows_seat_booking_cb" name="allows_seat_booking" value="1" @checked($seatBookingChecked) class="mt-0.5 size-4 accent-violet-600">
+                                        <span>
+                                            <span class="font-semibold text-violet-800">Mode Pemesanan Kursi (Round Table / Gala Dinner)</span><br>
+                                            <span class="text-xs text-slate-500">Pelanggan hanya memesan sejumlah <em>kursi</em> di meja bersama — beberapa tamu dapat berbagi satu meja hingga penuh.</span>
+                                        </span>
+                                    </label>
+                                </div>
+                                {{-- Custom layout & floor plan for this event --}}
+                                <div class="mt-2.5 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2.5 space-y-2">
+                                    <label class="flex cursor-pointer items-start gap-2.5 text-sm text-slate-700">
+                                        <input type="checkbox" id="uses_custom_layout_cb" name="uses_custom_layout" value="1" @checked($customLayoutChecked) class="mt-0.5 size-4 accent-sky-600">
+                                        <span>
+                                            <span class="font-semibold text-sky-900">Gunakan Meja & Denah Custom Khusus Event</span><br>
+                                            <span class="text-xs text-slate-500">Meja dan gambar denah ini hanya tampil saat pelanggan memilih event ini (tidak mengubah meja reguler outlet).</span>
+                                        </span>
+                                    </label>
+                                    <label class="block text-xs font-medium text-slate-600">
+                                        Upload Denah Custom Event (opsional, JPG/PNG/WebP maks. 5MB)
+                                        <input type="file" name="custom_floor_plan" accept=".jpg,.jpeg,.png,.webp" class="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
                                     </label>
                                 </div>
                             </div>
@@ -241,8 +307,9 @@
                             </label>
                         </div>
                         <label class="block text-sm font-medium text-slate-700">{{ __('manager.event_image') }}
-                            <input type="file" name="image" accept="image/jpeg,image/png,image/webp" class="mt-1.5 block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#201f5c]">
+                            <input type="file" name="image" accept="image/jpeg,image/png,image/webp" data-image-crop data-crop-ratio="3:2" data-crop-label="Gambar konten" class="mt-1.5 block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#201f5c]">
                             <span class="mt-1 block text-xs font-normal text-slate-400">{{ __('manager.event_image_help') }}</span>
+                            <span class="mt-1 block text-xs font-normal text-[#201f5c]" data-crop-status aria-live="polite">Sesuaikan area gambar agar tampil pas di kartu promosi atau event.</span>
                             @error('image')<span class="mt-1 block text-xs text-rose-600">{{ $message }}</span>@enderror
                         </label>
                         <div class="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
@@ -285,4 +352,7 @@
             syncContentTypeFields();
         }
     </script>
+    @push('scripts')
+        <script type="module" src="{{ asset('js/image-cropper.js') }}"></script>
+    @endpush
 @endsection

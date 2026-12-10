@@ -1,0 +1,392 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<mxfile host="app.diagrams.net" modified="2026-12-01T00:00:00.000Z" agent="Codex" version="24.7.17" type="device">
+<diagram id="rrms_all_roles" name="ERD RRMS — Semua Peran">
+<mxGraphModel dx="3450" dy="2020" grid="1" gridSize="10" page="1" pageWidth="3450" pageHeight="2020">
+<root>
+<mxCell id="0" />
+<mxCell id="1" parent="0" />
+<mxCell id="title" value="Entity Relationship Diagram (ERD)" style="text;align=center;verticalAlign=middle;fontSize=25;fontStyle=1;fontColor=#111111;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="800" y="20" width="1500" height="44" as="geometry" />
+</mxCell>
+<mxCell id="subtitle" value="RRMS — Alur pelanggan, manager, admin, finance, dan kasir" style="text;align=center;verticalAlign=middle;fontSize=17;fontStyle=1;fontColor=#222222;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="800" y="66" width="1500" height="32" as="geometry" />
+</mxCell>
+<mxCell id="legend" value="Kotak entitas  ·  Oval atribut  ·  Belah ketupat relasi  ·  1 / N / 0..1 = kardinalitas" style="text;align=center;verticalAlign=middle;fontSize=13;fontColor=#444444;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="800" y="100" width="1500" height="26" as="geometry" />
+</mxCell>
+<mxCell id="customer_note" value="Pelanggan bukan tabel terpisah. Nama, email, dan telepon tersimpan pada reservations." style="shape=note;fillColor=#ffffff;strokeColor=#555555;fontColor=#222222;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1450" y="145" width="650" height="48" as="geometry" />
+</mxCell>
+<mxCell id="users" value="users" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="120" y="270" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="users_attr" value="users_id · PK name · email · is_active" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="102" y="346" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="users_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="users" target="users_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="roles" value="roles" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="120" y="610" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="roles_attr" value="admin · manager · finance · cashier" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="102" y="686" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="roles_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="roles" target="roles_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="outlets" value="outlets" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="840" y="270" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="outlets_attr" value="outlets_id · PK code · name · is_active" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="822" y="346" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="outlets_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="outlets" target="outlets_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="areas" value="areas" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="840" y="620" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="areas_attr" value="areas_id · PK outlets_id · FK · name" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="822" y="696" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="areas_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="areas" target="areas_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="tables" value="tables" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="840" y="1000" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="tables_attr" value="tables_id · PK areas_id · FK · table_code · capacity" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="822" y="1076" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="tables_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="tables" target="tables_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="reservation_holds" value="reservation_holds" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="120" y="1000" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="reservation_holds_attr" value="reservation_holds_id · PK outlets_id · FK · session hash · expires_at" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="102" y="1076" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="reservation_holds_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservation_holds" target="reservation_holds_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="reservation_hold_items" value="reservation_hold_items" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="470" y="1360" width="240" height="60" as="geometry" />
+</mxCell>
+<mxCell id="reservation_hold_items_attr" value="hold_id · table_id · booked_seats" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="452" y="1436" width="276" height="88" as="geometry" />
+</mxCell>
+<mxCell id="reservation_hold_items_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservation_hold_items" target="reservation_hold_items_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="reservations" value="reservations" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1600" y="760" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="reservations_attr" value="reservations_id · PK · outlets_id · FK customer_name · phone · email date · time · guest_count · status · total" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1582" y="836" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="reservations_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservations" target="reservations_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="reservation_tables" value="reservation_tables" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1600" y="1160" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="reservation_tables_attr" value="reservations_id · tables_id · booked_seats" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1582" y="1236" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="reservation_tables_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservation_tables" target="reservation_tables_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="payments" value="payments" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2380" y="300" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="payments_attr" value="payments_id · PK · reservations_id · FK amount · status · proof_file_path users_id_verified_by · FK" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2362" y="376" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="payments_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="payments" target="payments_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="reservation_qr_tokens" value="reservation_qr_tokens" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2380" y="700" width="240" height="60" as="geometry" />
+</mxCell>
+<mxCell id="reservation_qr_tokens_attr" value="reservations_id · FK · unique token · valid_from · valid_until · is_active" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2362" y="776" width="276" height="88" as="geometry" />
+</mxCell>
+<mxCell id="reservation_qr_tokens_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservation_qr_tokens" target="reservation_qr_tokens_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="check_ins" value="check_ins" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2380" y="1080" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="check_ins_attr" value="reservations_id · FK · users_id_checked_in_by · FK guests_arrived · checked_in_at" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2362" y="1156" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="check_ins_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="check_ins" target="check_ins_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="cancellation_requests" value="cancellation_requests" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="3020" y="1080" width="250" height="60" as="geometry" />
+</mxCell>
+<mxCell id="cancellation_requests_attr" value="reservations_id · FK · requested_by · status users_id_reviewed_by · FK · reviewed_at" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="3002" y="1156" width="286" height="88" as="geometry" />
+</mxCell>
+<mxCell id="cancellation_requests_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cancellation_requests" target="cancellation_requests_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="menu_categories" value="menu_categories" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="840" y="1480" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="menu_categories_attr" value="menu_categories_id · PK · outlets_id · FK name · is_active" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="822" y="1556" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="menu_categories_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="menu_categories" target="menu_categories_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="menu_items" value="menu_items" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1240" y="1760" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="menu_items_attr" value="menu_items_id · PK · menu_categories_id · FK name · price · is_available" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1222" y="1836" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="menu_items_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="menu_items" target="menu_items_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="reservation_items" value="reservation_items" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1820" y="1570" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="reservation_items_attr" value="reservations_id · FK · menu_items_id · FK quantity · unit_price_snapshot · line_total" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1802" y="1646" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="reservation_items_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservation_items" target="reservation_items_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="outlet_contents" value="outlet_contents" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2380" y="1500" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="outlet_contents_attr" value="outlet_contents_id · PK · outlets_id · FK type · title · status · menu_items_id nullable" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2362" y="1576" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="outlet_contents_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="outlet_contents" target="outlet_contents_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="tax_service_rates" value="tax_service_rates" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="3020" y="300" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="tax_service_rates_attr" value="outlets_id · FK · tax_rate · service_rate valid_from · valid_until" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="3002" y="376" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="tax_service_rates_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="tax_service_rates" target="tax_service_rates_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="audit_logs" value="audit_logs" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="120" y="1510" width="200" height="60" as="geometry" />
+</mxCell>
+<mxCell id="audit_logs_attr" value="audit_logs_id · PK · users_id nullable action · entity_type · entity_id" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="102" y="1586" width="236" height="88" as="geometry" />
+</mxCell>
+<mxCell id="audit_logs_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="audit_logs" target="audit_logs_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="admin_configuration_changes" value="admin_configuration_changes" style="rounded=0;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.6;fontColor=#111111;fontStyle=1;fontSize=15;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="470" y="1790" width="260" height="60" as="geometry" />
+</mxCell>
+<mxCell id="admin_configuration_changes_attr" value="id · PK · users_id_requested_by · FK config_key · status · current/proposed value" style="ellipse;fillColor=#ffffff;strokeColor=#343434;strokeWidth=1;fontColor=#111111;fontSize=12;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="452" y="1866" width="296" height="88" as="geometry" />
+</mxCell>
+<mxCell id="admin_configuration_changes_attribute_link" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="admin_configuration_changes" target="admin_configuration_changes_attr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_user_role" value="memiliki role" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="365" y="430" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_user_role_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="users" target="r_user_role">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_user_role_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_user_role" target="roles">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_area" value="memiliki area" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="865" y="440" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_out_area_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="outlets" target="r_out_area">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_area_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_out_area" target="areas">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_area_table" value="memiliki meja" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="865" y="810" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_area_table_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="areas" target="r_area_table">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_area_table_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_area_table" target="tables">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_res" value="menerima reservasi" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1240" y="500" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_out_res_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="outlets" target="r_out_res">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_res_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_out_res" target="reservations">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_hold" value="membuka hold" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="470" y="680" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_out_hold_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="outlets" target="r_out_hold">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_hold_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_out_hold" target="reservation_holds">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_hold_item" value="menahan meja" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="340" y="1210" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_hold_item_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservation_holds" target="r_hold_item">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_hold_item_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_hold_item" target="reservation_hold_items">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_table_hold" value="ditahan sementara" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="750" y="1240" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_table_hold_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="tables" target="r_table_hold">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_table_hold_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_table_hold" target="reservation_hold_items">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_table" value="memesan meja" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1650" y="1000" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_res_table_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservations" target="r_res_table">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_table_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_res_table" target="reservation_tables">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_table_booking" value="dialokasikan" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1240" y="1120" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_table_booking_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="tables" target="r_table_booking">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_table_booking_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_table_booking" target="reservation_tables">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_pay" value="membayar" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2050" y="490" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_res_pay_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservations" target="r_res_pay">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_pay_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_res_pay" target="payments">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_qr" value="menerbitkan QR" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2050" y="740" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_res_qr_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservations" target="r_res_qr">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_qr_to" value="0..1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_res_qr" target="reservation_qr_tokens">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_check" value="check-in" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2050" y="1090" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_res_check_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservations" target="r_res_check">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_check_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_res_check" target="check_ins">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_cancel" value="meminta pembatalan" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2700" y="990" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_res_cancel_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservations" target="r_res_cancel">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_cancel_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_res_cancel" target="cancellation_requests">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_cat" value="mengelola menu" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="870" y="1280" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_out_cat_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="outlets" target="r_out_cat">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_cat_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_out_cat" target="menu_categories">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_cat_item" value="mengelompokkan" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1080" y="1670" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_cat_item_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="menu_categories" target="r_cat_item">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_cat_item_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_cat_item" target="menu_items">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_item" value="memesan menu" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1740" y="1400" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_res_item_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="reservations" target="r_res_item">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_res_item_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_res_item" target="reservation_items">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_item_menu" value="merujuk menu" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="1500" y="1680" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_item_menu_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="menu_items" target="r_item_menu">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_item_menu_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_item_menu" target="reservation_items">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_content" value="menerbitkan event/promo" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2110" y="1410" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_out_content_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="outlets" target="r_out_content">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_content_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_out_content" target="outlet_contents">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_rate" value="mengatur tarif" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="2450" y="440" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_out_rate_from" value="1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="outlets" target="r_out_rate">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_out_rate_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_out_rate" target="tax_service_rates">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_user_audit" value="mencatat aktivitas" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="320" y="1390" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_user_audit_from" value="0..1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="users" target="r_user_audit">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_user_audit_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_user_audit" target="audit_logs">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_user_config" value="mengajukan konfigurasi" style="rhombus;fillColor=#ffffff;strokeColor=#202020;strokeWidth=1.4;fontColor=#111111;fontSize=13;html=1;whiteSpace=wrap;" vertex="1" parent="1">
+<mxGeometry x="330" y="1700" width="152" height="64" as="geometry" />
+</mxCell>
+<mxCell id="r_user_config_from" value="0..1" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="users" target="r_user_config">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+<mxCell id="r_user_config_to" value="0..N" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;orthogonalLoop=1;html=1;endArrow=none;startArrow=none;strokeColor=#252525;strokeWidth=1.1;fontColor=#252525;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="r_user_config" target="admin_configuration_changes">
+<mxGeometry relative="1" as="geometry" />
+</mxCell>
+</root>
+</mxGraphModel>
+</diagram>
+</mxfile>

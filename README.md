@@ -1,4 +1,6 @@
-# RRMS Novotel ibis
+# DINEA – Dining Experience
+
+Sistem reservasi restoran untuk Novotel & ibis Yogyakarta International Airport.
 
 Panduan untuk menyiapkan dan menjalankan aplikasi di komputer lokal setelah mengambil source code dari GitHub.
 
@@ -75,6 +77,29 @@ php artisan serve
 Buka alamat yang ditampilkan di terminal, biasanya <http://127.0.0.1:8000>.
 
 Untuk pengembangan frontend dengan Vite, jalankan `npm run dev` di terminal terpisah dan biarkan prosesnya tetap berjalan. Gunakan `npm run build` kembali untuk membuat build frontend.
+
+## Email
+
+Biarkan mailer lokal menggunakan `MAIL_MAILER=log`. Untuk demo publik, masukkan variabel SMTP pada dashboard hosting:
+
+```dotenv
+MAIL_MAILER=smtp
+MAIL_SCHEME=smtp
+MAIL_HOST=<SMTP host>
+MAIL_PORT=587
+MAIL_USERNAME=<SMTP username>
+MAIL_PASSWORD=<SMTP password atau app password>
+MAIL_FROM_ADDRESS=<alamat pengirim yang sudah diverifikasi>
+MAIL_FROM_NAME="DINEA Demo"
+MAIL_DEMO_MODE=false
+MAIL_DEMO_RECIPIENT=
+```
+
+## Deployment demo
+
+Lihat [panduan deployment Koyeb dan TiDB Cloud](docs/deployment-koyeb-tidb.md). Container tidak menjalankan migrasi atau seeder. Migrasi hanya berjalan jika diaktifkan secara eksplisit setelah status database dan dampaknya disetujui.
+
+Dengan `MAIL_DEMO_MODE=false`, email dikirim ke alamat penerima masing-masing seperti pada alur rilis. Jika ingin mengalihkan email ke satu inbox mitra, set `MAIL_DEMO_MODE=true` dan isi `MAIL_DEMO_RECIPIENT`; aplikasi menolak mulai bila alamat itu tidak valid atau mailer bukan SMTP. Masukkan nilai rahasia melalui secret variables di dashboard hosting, jangan commit ke repository atau kirim melalui chat.
 
 ## Menjalankan test
 

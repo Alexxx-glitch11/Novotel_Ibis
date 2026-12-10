@@ -1,0 +1,208 @@
+/* Shared Anti-AI-Slop & B2B SaaS Fintech/Management Polish Layer */
+html {
+    font-size: 16px !important;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+    text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+}
+
+::selection {
+    background-color: #e0e7ff;
+    color: #1e1b4b;
+}
+
+:focus-visible {
+    outline: 2px solid #21265d;
+    outline-offset: 2px;
+}
+
+/* Tabular numerals for aligned KPIs, timestamps, counts, and currency */
+td, th, time,
+.admin-metric strong,
+.cashier-metric-val,
+.admin-shortcut b,
+[data-tabular] {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Modern standard scrollbars (WCAG 1.4.11 >= 3:1 thumb contrast against white/light track) */
+.admin-table-wrap,
+.cashier-table-wrap,
+.overflow-x-auto,
+.overflow-y-auto,
+.backend-sidebar {
+    --scrollbar-thumb: #94a3b8;
+    --scrollbar-track: transparent;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: thin;
+}
+
+/* Legacy WebKit fallback isolated behind @supports so standard scrollbar properties never conflict */
+@supports not (scrollbar-color: auto) {
+    .admin-table-wrap,
+    .cashier-table-wrap,
+    .overflow-x-auto,
+    .overflow-y-auto,
+    .backend-sidebar {
+        scrollbar-width: auto;
+    }
+
+    .admin-table-wrap::-webkit-scrollbar,
+    .cashier-table-wrap::-webkit-scrollbar,
+    .overflow-x-auto::-webkit-scrollbar,
+    .overflow-y-auto::-webkit-scrollbar,
+    .backend-sidebar::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    .admin-table-wrap::-webkit-scrollbar-thumb,
+    .cashier-table-wrap::-webkit-scrollbar-thumb,
+    .overflow-x-auto::-webkit-scrollbar-thumb,
+    .overflow-y-auto::-webkit-scrollbar-thumb,
+    .backend-sidebar::-webkit-scrollbar-thumb {
+        background-color: var(--scrollbar-thumb);
+        border-radius: 999px;
+    }
+
+    .admin-table-wrap::-webkit-scrollbar-track,
+    .cashier-table-wrap::-webkit-scrollbar-track,
+    .overflow-x-auto::-webkit-scrollbar-track,
+    .overflow-y-auto::-webkit-scrollbar-track,
+    .backend-sidebar::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+    }
+}
+
+/* Unified crisp 1px card border & subtle fintech SaaS elevation */
+.admin-card,
+.cashier-card,
+.bento-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+/* Unified Fintech / Management Bento KPI card (aligned single-line top label + right icon) */
+.kpi-bento {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 16px 14px;
+    min-height: 116px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.kpi-bento:hover {
+    border-color: #cbd5e1;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+}
+
+.kpi-bento-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.kpi-bento-label {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: #64748b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.kpi-bento-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+}
+
+.kpi-bento-value {
+    margin: 10px 0 0;
+    font-size: 25px;
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: #14123f;
+    font-variant-numeric: tabular-nums;
+}
+
+.kpi-bento-note {
+    margin: 5px 0 0;
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Clean uniform table headers & sticky-safe border model */
+.admin-table,
+.cashier-table,
+.backend-table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.admin-table th,
+.cashier-table th,
+main table thead th {
+    background-color: #f8fafc;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+main table:not(.admin-table):not(.cashier-table) thead th {
+    padding-top: 10px;
+    padding-bottom: 10px;
+}
+
+main table:not(.admin-table):not(.cashier-table) thead th:first-child:not([class*="px-"]):not([class*="pl-"]),
+main table:not(.admin-table):not(.cashier-table) tbody td:first-child:not([class*="px-"]):not([class*="pl-"]) {
+    padding-left: 12px;
+}
+
+main table:not(.admin-table):not(.cashier-table) thead th:last-child:not([class*="px-"]):not([class*="pr-"]),
+main table:not(.admin-table):not(.cashier-table) tbody td:last-child:not([class*="px-"]):not([class*="pr-"]) {
+    padding-right: 12px;
+}
+
+main table tbody tr:not(:has(td[colspan])) td,
+.admin-table tbody tr:not(:has(td[colspan])) td,
+.cashier-table tbody tr:not(:has(td[colspan])) td {
+    transition: background-color 140ms ease;
+    box-shadow: none !important;
+}
+
+main table tbody tr:not(:has(td[colspan])):hover td,
+.admin-table tbody tr:not(:has(td[colspan])):hover td,
+.cashier-table tbody tr:not(:has(td[colspan])):hover td {
+    background-color: #f8fafc !important;
+    box-shadow: none !important;
+}

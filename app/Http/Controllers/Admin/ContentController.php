@@ -5,16 +5,20 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Outlet;
 use App\Models\OutletContent;
+use App\Models\Reservation;
 use App\Services\AdminAuditLogger;
+use App\Services\ReservationSettings;
+use App\Services\WebpImageStorage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class ContentController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, ReservationSettings $settings): View
     {
         $outlets = Outlet::ordered()->get();
         $filters = $request->validate([
@@ -34,18 +38,27 @@ class ContentController extends Controller
             default => null,
         };
         $contents = $query->paginate(8)->withQueryString();
-        $selected = $request->integer('selected') ? OutletContent::with('outlet')->find($request->integer('selected')) : $contents->first();
-        $editing = $request->integer('edit') ? OutletContent::find($request->integer('edit')) : null;
+        $selected = $request->integer('selected') ? OutletContent::with(['outlet', 'customTables'])->find($request->integer('selected')) : $contents->first()?->loadMissing('customTables');
+        $editing = $request->integer('edit') ? OutletContent::with('customTables')->find($request->integer('edit')) : null;
 
-        return view('admin.content', compact('outlets', 'filters', 'contents', 'selected', 'editing'));
+        return view('admin.content', [
+            'outlets' => $outlets,
+            'filters' => $filters,
+            'contents' => $contents,
+            'selected' => $selected,
+            'editing' => $editing,
+            'heroConfig' => $settings->heroConfig(),
+            'heroSlides' => $settings->heroSlides(),
+        ]);
     }
 
-    public function store(Request $request, AdminAuditLogger $audit): RedirectResponse
+    public function store(Request $request, AdminAuditLogger $audit, WebpImageStorage $images): RedirectResponse
     {
         $data = $this->validated($request);
         $data['users_id_created_by'] = $request->user()->users_id;
-        if ($request->hasFile('image')) $data['image_path'] = $request->file('image')->store('outlet-content', 'public');
-        unset($data['image']);
+        if ($request->hasFile('image')) $data['image_path'] = $images->store($request->file('image'), 'outlet-content');
+        if ($request->hasFile('custom_floor_plan')) $data['custom_floor_plan_path'] = $request->file('custom_floor_plan')->store('event-floorplans', 'public');
+        unset($data['image'], $data['custom_floor_plan']);
         $content = DB::transaction(function () use ($data, $request, $audit): OutletContent {
             $content = OutletContent::create($data);
             $content->syncPromotionMenuItem();
@@ -56,20 +69,102 @@ class ContentController extends Controller
         return redirect()->route('admin.content.index', ['selected' => $content->outlet_contents_id])->with('success', 'Konten berhasil ditambahkan.');
     }
 
-    public function update(Request $request, OutletContent $outletContent, AdminAuditLogger $audit): RedirectResponse
+    public function update(Request $request, OutletContent $outletContent, AdminAuditLogger $audit, WebpImageStorage $images): RedirectResponse
     {
         $old = $this->snapshot($outletContent->load('outlet'));
         $previousTitle = $outletContent->title;
         $data = $this->validated($request);
-        if ($request->hasFile('image')) $data['image_path'] = $request->file('image')->store('outlet-content', 'public');
-        unset($data['image']);
+        $oldImagePath = $outletContent->image_path;
+        if ($request->hasFile('image')) $data['image_path'] = $images->store($request->file('image'), 'outlet-content');
+        if ($request->hasFile('custom_floor_plan')) $data['custom_floor_plan_path'] = $request->file('custom_floor_plan')->store('event-floorplans', 'public');
+        unset($data['image'], $data['custom_floor_plan']);
         DB::transaction(function () use ($outletContent, $data, $request, $audit, $old, $previousTitle): void {
             $outletContent->update($data);
             $outletContent->syncPromotionMenuItem($previousTitle);
             $audit->record($request, 'admin_outlet_content_updated', 'outlet_content', $outletContent->outlet_contents_id, $old, $this->snapshot($outletContent->fresh()->load('outlet')));
         });
+        if ($request->hasFile('image') && $oldImagePath) Storage::disk('public')->delete($oldImagePath);
 
         return redirect()->route('admin.content.index', ['selected' => $outletContent->outlet_contents_id])->with('success', 'Konten berhasil diperbarui.');
+    }
+
+    public function destroy(Request $request, OutletContent $outletContent, AdminAuditLogger $audit): RedirectResponse
+    {
+        if (Reservation::where('outlet_contents_id', $outletContent->outlet_contents_id)->exists()) {
+            $old = $this->snapshot($outletContent->load('outlet'));
+            $outletContent->update(['status' => 'inactive']);
+            $audit->record($request, 'admin_outlet_content_updated', 'outlet_content', $outletContent->outlet_contents_id, $old, $this->snapshot($outletContent->fresh()->load('outlet')));
+
+            return redirect()
+                ->route('admin.content.index')
+                ->with('success', 'Konten sudah digunakan pada transaksi reservasi, sehingga statusnya dinonaktifkan.');
+        }
+
+        $old = $this->snapshot($outletContent->load('outlet'));
+        DB::transaction(function () use ($outletContent, $old, $request, $audit): void {
+            if ($outletContent->image_path && Storage::disk('public')->exists($outletContent->image_path)) {
+                Storage::disk('public')->delete($outletContent->image_path);
+            }
+            $id = (int) $outletContent->outlet_contents_id;
+            $outletContent->delete();
+            $audit->record($request, 'admin_outlet_content_deleted', 'outlet_content', $id, $old, null);
+        });
+
+        return redirect()->route('admin.content.index')->with('success', 'Konten promosi/acara berhasil dihapus.');
+    }
+
+    public function storeCustomTable(Request $request, OutletContent $outletContent): RedirectResponse
+    {
+        abort_unless($outletContent->content_type === 'event', 404);
+
+        $data = $request->validate([
+            'table_code' => ['required', 'string', 'max:255'],
+            'capacity' => ['required', 'integer', 'min:1', 'max:100'],
+            'min_capacity' => ['nullable', 'integer', 'min:1', 'lte:capacity'],
+        ]);
+
+        $result = $outletContent->createCustomTables(
+            $data['table_code'],
+            (int) $data['capacity'],
+            (int) ($data['min_capacity'] ?? 1),
+        );
+
+        if (! $result['ok']) {
+            return back()->withErrors(['table_code' => $result['error']])->withInput();
+        }
+
+        if (! $outletContent->uses_custom_layout) {
+            $outletContent->update(['uses_custom_layout' => true]);
+        }
+
+        $msg = $result['created'] === 1
+            ? 'Meja custom event berhasil ditambahkan.'
+            : "{$result['created']} meja custom event berhasil ditambahkan.";
+
+        return redirect()->route('admin.content.index', ['selected' => $outletContent->outlet_contents_id])->with('success', $msg);
+    }
+
+    public function destroyCustomTable(OutletContent $outletContent, \App\Models\Table $table): RedirectResponse
+    {
+        abort_unless((int) $table->outlet_contents_id === (int) $outletContent->outlet_contents_id, 404);
+
+        if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
+            $table->update(['is_active' => false]);
+            return back()->with('success', "Meja {$table->table_code} sudah punya riwayat reservasi sehingga dinonaktifkan.");
+        }
+
+        $table->delete();
+        return back()->with('success', "Meja custom {$table->table_code} dihapus.");
+    }
+
+    public function destroyCustomFloorPlan(OutletContent $outletContent): RedirectResponse
+    {
+        if ($outletContent->custom_floor_plan_path && Storage::disk('public')->exists($outletContent->custom_floor_plan_path)) {
+            Storage::disk('public')->delete($outletContent->custom_floor_plan_path);
+        }
+        $outletContent->update(['custom_floor_plan_path' => null]);
+
+        return back()->with('success', 'Denah custom event dihapus.');
     }
 
     private function validated(Request $request): array
@@ -84,18 +179,25 @@ class ContentController extends Controller
             'status' => ['required', Rule::in(['draft', 'published', 'inactive'])],
             'requires_table' => ['nullable', 'boolean'],
             'requires_menu' => ['nullable', 'boolean'],
+            'allows_seat_booking' => ['nullable', 'boolean'],
+            'uses_custom_layout' => ['nullable', 'boolean'],
+            'custom_floor_plan' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'price_per_pax' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
-        unset($data['image']);
+        unset($data['image'], $data['custom_floor_plan']);
 
         $data['price_per_pax'] = (float) ($data['price_per_pax'] ?? 0);
         if ($data['content_type'] === 'event') {
             $data['requires_table'] = $request->boolean('requires_table');
             $data['requires_menu'] = $request->boolean('requires_menu');
+            $data['allows_seat_booking'] = $request->boolean('allows_seat_booking');
+            $data['uses_custom_layout'] = $request->boolean('uses_custom_layout');
         } else {
             $data['requires_table'] = true;
             $data['requires_menu'] = true;
+            $data['allows_seat_booking'] = false;
+            $data['uses_custom_layout'] = false;
         }
 
         return $data;
@@ -103,6 +205,77 @@ class ContentController extends Controller
 
     private function snapshot(OutletContent $content): array
     {
-        return ['outlet' => $content->outlet?->name, 'content_type' => $content->content_type, 'title' => $content->title, 'description' => $content->description, 'starts_on' => $content->starts_on?->toDateString(), 'ends_on' => $content->ends_on?->toDateString(), 'status' => $content->status, 'requires_table' => (bool) $content->requires_table, 'requires_menu' => (bool) $content->requires_menu, 'price_per_pax' => (float) $content->price_per_pax, 'image_path' => $content->image_path];
+        return ['outlet' => $content->outlet?->name, 'content_type' => $content->content_type, 'title' => $content->title, 'description' => $content->description, 'starts_on' => $content->starts_on?->toDateString(), 'ends_on' => $content->ends_on?->toDateString(), 'status' => $content->status, 'requires_table' => (bool) $content->requires_table, 'requires_menu' => (bool) $content->requires_menu, 'allows_seat_booking' => (bool) $content->allows_seat_booking, 'price_per_pax' => (float) $content->price_per_pax, 'image_path' => $content->image_path];
+    }
+
+    public function updateHero(Request $request, ReservationSettings $settings, AdminAuditLogger $audit): RedirectResponse
+    {
+        $data = $request->validate([
+            'title_line_1' => ['required', 'string', 'max:80'],
+            'title_line_2' => ['nullable', 'string', 'max:80'],
+            'subtitle_id' => ['required', 'string', 'max:350'],
+            'subtitle_en' => ['nullable', 'string', 'max:350'],
+            'cta_id' => ['required', 'string', 'max:50'],
+            'cta_en' => ['nullable', 'string', 'max:50'],
+            'interval_seconds' => ['required', 'integer', 'min:2', 'max:30'],
+        ]);
+
+        $old = $settings->heroConfig();
+        $settings->saveHeroConfig($data, $request->user()?->users_id);
+        $audit->record($request, 'admin_hero_updated', 'app_setting', 0, $old, $settings->heroConfig());
+
+        return back()->with('success', 'Teks dan pengaturan Hero pelanggan berhasil diperbarui.');
+    }
+
+    public function storeHeroSlide(Request $request, ReservationSettings $settings, AdminAuditLogger $audit): RedirectResponse
+    {
+        $request->validate([
+            'images' => ['required', 'array', 'min:1', 'max:10'],
+            'images.*' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,mp4,webm,mov', 'max:51200'],
+        ], [
+            'images.*.mimes' => 'Format file slide harus JPG, PNG, WebP, MP4, WebM, atau MOV.',
+            'images.*.max' => 'Ukuran setiap file slide hero maksimal 50 MB.',
+        ]);
+
+        $added = $settings->addHeroUploadedSlides($request->file('images', []), $request->user()?->users_id);
+        $audit->record($request, 'admin_hero_slides_added', 'app_setting', 0, null, ['added_count' => $added]);
+
+        return back()->with('success', "{$added} media slide hero (foto/video) berhasil ditambahkan.");
+    }
+
+    public function toggleHeroSlide(Request $request, string $slideId, ReservationSettings $settings, AdminAuditLogger $audit): RedirectResponse
+    {
+        $result = $settings->toggleHeroSlideById($slideId, $request->user()?->users_id);
+        if (! $result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+
+        $audit->record($request, 'admin_hero_slide_toggled', 'app_setting', 0, null, [
+            'slide_id' => $slideId,
+            'is_active' => $result['is_active'] ?? null,
+        ]);
+
+        return back()->with('success', $result['message']);
+    }
+
+    public function destroyHeroSlide(Request $request, string $slideId, ReservationSettings $settings, AdminAuditLogger $audit): RedirectResponse
+    {
+        $result = $settings->deleteUploadedHeroSlide($slideId, $request->user()?->users_id);
+        if (! $result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+
+        $audit->record($request, 'admin_hero_slide_deleted', 'app_setting', 0, ['slide_id' => $slideId, 'label' => $result['slide_label'] ?? null], null);
+
+        return back()->with('success', $result['message']);
+    }
+
+    public function resetHero(Request $request, ReservationSettings $settings, AdminAuditLogger $audit): RedirectResponse
+    {
+        $old = $settings->heroConfig();
+        $settings->resetHero($request->user()?->users_id);
+        $audit->record($request, 'admin_hero_reset', 'app_setting', 0, $old, $settings->heroConfig());
+
+        return back()->with('success', 'Pengaturan dan media hero pelanggan berhasil dibersihkan.');
     }
 }

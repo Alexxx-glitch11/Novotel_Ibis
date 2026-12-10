@@ -2,36 +2,62 @@
 
 @section('content')
     @php
-        // Daftar gambar slider hero (folder: public/images/hero/)
-        $heroSlides = ['FE1.jpg', 'FE2.jpg', 'FE3.jpg', 'FE4.jpg', 'IK1.jpg', 'IK2.jpg', 'IK3.jpg'];
+        // Daftar media slider hero (foto / video) & konfigurasi teks dinamis (bisa diubah Admin/Manager)
+        $heroSlideItems = collect($heroSlides ?? [])
+            ->map(function ($slide): array {
+                if (is_array($slide)) {
+                    return [
+                        'url' => (string) ($slide['url'] ?? ''),
+                        'media_type' => ($slide['media_type'] ?? 'image') === 'video' ? 'video' : 'image',
+                    ];
+                }
 
-        // Data kartu outlet
-        $outlets = [
-            [
-                'slug' => 'novotel',
-                'name' => 'NOVOTEL',
-                'sub'  => 'Food Exchange',
-                'desc' => __('ui.novotel_desc'),
-                'btn'  => __('ui.novotel_btn'),
-                'img'  => 'images/hero/FE1.jpg',
-                'card' => 'before:bg-[linear-gradient(180deg,rgba(120,110,200,.55),rgba(60,40,130,.85))] hover:shadow-[0_18px_36px_rgba(60,40,130,.4)] focus-visible:shadow-[0_18px_36px_rgba(60,40,130,.4)]',
-                'btnc' => 'text-novotel-dark group-hover:bg-novotel-dark group-hover:text-white group-focus-visible:bg-novotel-dark group-focus-visible:text-white',
-            ],
-            [
-                'slug' => 'ibis',
-                'name' => 'Ibis',
-                'sub'  => 'Ibis Kitchen',
-                'desc' => __('ui.ibis_desc'),
-                'btn'  => __('ui.ibis_btn'),
-                'img'  => 'images/hero/IK2.jpg',
-                'card' => 'before:bg-[linear-gradient(180deg,rgba(255,120,130,.45),rgba(210,30,45,.85))] hover:shadow-[0_18px_36px_rgba(210,30,45,.4)] focus-visible:shadow-[0_18px_36px_rgba(210,30,45,.4)]',
-                'btnc' => 'text-ibis group-hover:bg-ibis-dark group-hover:text-white group-focus-visible:bg-ibis-dark group-focus-visible:text-white',
-            ],
-        ];
+                return ['url' => '', 'media_type' => 'image'];
+            })
+            ->filter(fn (array $item): bool => $item['url'] !== '')
+            ->values()
+            ->all();
+
+        $heroLocale = app()->getLocale();
+        $heroTitleLine1 = trim((string) ($heroConfig['title_line_1'] ?? 'Good Food')) ?: 'Good Food';
+        $heroTitleLine2 = trim((string) ($heroConfig['title_line_2'] ?? 'Great Moments'));
+        $heroSubtitleRaw = $heroLocale === 'en'
+            ? (string) ($heroConfig['subtitle_en'] ?? '')
+            : (string) ($heroConfig['subtitle_id'] ?? '');
+        $heroSubtitleLines = trim($heroSubtitleRaw) !== ''
+            ? array_values(array_filter(preg_split('/\r\n|\r|\n/', $heroSubtitleRaw) ?: [], fn ($line) => trim($line) !== ''))
+            : [__('ui.hero_text_1'), __('ui.hero_text_2')];
+        $heroCtaText = $heroLocale === 'en'
+            ? (trim((string) ($heroConfig['cta_en'] ?? '')) ?: __('ui.reserve_now'))
+            : (trim((string) ($heroConfig['cta_id'] ?? '')) ?: __('ui.reserve_now'));
+        $heroIntervalMs = max(2, min(30, (int) ($heroConfig['interval_seconds'] ?? 5))) * 1000;
+
+        $outletCards = $outlets->map(function ($outlet): array {
+            $code = strtolower((string) $outlet->code);
+            $isNovotel = $code === 'novotel';
+            $isIbis = $code === 'ibis';
+            return [
+                'slug' => $outlet->code,
+                'name' => $isNovotel ? 'NOVOTEL' : ($isIbis ? 'Ibis' : $outlet->name),
+                'sub' => $isNovotel ? 'Food Exchange' : ($isIbis ? 'Ibis Kitchen' : (app()->getLocale() === 'en' ? 'Restaurant' : 'Restoran')),
+                'desc' => $isNovotel ? __('ui.novotel_desc') : ($isIbis ? __('ui.ibis_desc') : ($outlet->address ?: __('ui.outlets_sub'))),
+                'btn' => $isNovotel ? __('ui.novotel_btn') : ($isIbis ? __('ui.ibis_btn') : __('ui.reserve_now')),
+                'img' => $outlet->image_url,
+                'open' => (bool) $outlet->is_active,
+                'card' => $isIbis
+                    ? 'before:bg-[linear-gradient(180deg,rgba(255,120,130,.45),rgba(210,30,45,.85))] hover:shadow-[0_18px_36px_rgba(210,30,45,.4)] focus-visible:shadow-[0_18px_36px_rgba(210,30,45,.4)]'
+                    : 'before:bg-[linear-gradient(180deg,rgba(120,110,200,.55),rgba(60,40,130,.85))] hover:shadow-[0_18px_36px_rgba(60,40,130,.4)] focus-visible:shadow-[0_18px_36px_rgba(60,40,130,.4)]',
+                'btnc' => $isIbis
+                    ? 'text-ibis group-hover:bg-ibis-dark group-hover:text-white group-focus-visible:bg-ibis-dark group-focus-visible:text-white'
+                    : 'text-novotel-dark group-hover:bg-novotel-dark group-hover:text-white group-focus-visible:bg-novotel-dark group-focus-visible:text-white',
+            ];
+        });
     @endphp
 
     @push('styles')
-        <link rel="preload" as="image" href="{{ asset('images/hero/' . $heroSlides[0]) }}" fetchpriority="high">
+        @if (isset($heroSlideItems[0]) && ($heroSlideItems[0]['media_type'] ?? 'image') === 'image')
+            <link rel="preload" as="image" href="{{ $heroSlideItems[0]['url'] }}" fetchpriority="high">
+        @endif
         <style>
             /* Desain asli Hero: tidak tertarik di desktop & proporsional di semua ukuran device */
             #hero {
@@ -373,14 +399,22 @@
     @endpush
 
     {{-- HERO --}}
-    <section id="hero" data-interval="5000"
-             class="relative grid min-h-[380px] place-items-center overflow-hidden bg-neutral-400 px-5 py-12 text-center text-white sm:min-h-[460px] md:min-h-[clamp(480px,70vh,680px)] md:py-14">
+    <section id="hero" data-interval="{{ $heroIntervalMs }}"
+             class="relative grid min-h-[380px] place-items-center overflow-hidden bg-[#22215d] px-5 py-12 text-center text-white sm:min-h-[460px] md:min-h-[clamp(480px,70vh,680px)] md:py-14"
+             style="background-image:linear-gradient(135deg,#21205c 0%,#49477f 52%,#8b7890 100%)">
 
         <div class="hero-track absolute inset-0 flex will-change-transform">
-            @foreach ($heroSlides as $img)
-                @php $url = asset('images/hero/' . $img); @endphp
-                <div class="flex-none basis-full bg-neutral-400 bg-cover bg-center"
-                     @if ($loop->first) style="background-image: url('{{ $url }}')" @else data-bg="{{ $url }}" @endif></div>
+            @foreach ($heroSlideItems as $slideItem)
+                @if ($slideItem['media_type'] === 'video')
+                    <div class="relative h-full flex-none basis-full overflow-hidden bg-neutral-900" data-slide-video>
+                        <video src="{{ $slideItem['url'] }}"
+                               class="h-full w-full object-cover"
+                               autoplay muted loop playsinline preload="{{ $loop->first ? 'auto' : 'metadata' }}"></video>
+                    </div>
+                @else
+                    <div class="flex-none basis-full bg-cover bg-center"
+                         @if ($loop->first) style="background-image: url('{{ $slideItem['url'] }}')" @else data-bg="{{ $slideItem['url'] }}" @endif></div>
+                @endif
             @endforeach
         </div>
 
@@ -388,20 +422,21 @@
 
         <div class="relative z-[2] max-w-[900px] [text-shadow:0_2px_12px_rgba(0,0,0,.3)]">
             <h1 class="mb-3 text-[2.4rem] leading-[1.1] font-bold sm:text-5xl md:mb-4 md:text-6xl lg:text-[5.2rem]">
-                Good Food<br>Great Moments
+                {{ $heroTitleLine1 }}@if ($heroTitleLine2 !== '')<br>{{ $heroTitleLine2 }}@endif
             </h1>
             <p class="mb-6 text-sm leading-snug sm:text-base md:mb-9 md:text-xl lg:text-[1.4rem]">
-                {{ __('ui.hero_text_1') }}<br class="max-md:hidden">
-                {{ __('ui.hero_text_2') }}
+                @foreach ($heroSubtitleLines as $sLine){{ $sLine }}@if (! $loop->last)<br class="max-md:hidden"> @endif @endforeach
             </p>
             <button type="button" id="btn-reservasi" data-target="#pilih-restoran"
                     class="group inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 text-base font-semibold text-neutral-900 shadow-md transition [text-shadow:none] hover:-translate-y-0.5 hover:shadow-xl md:gap-3 md:px-9 md:py-4 md:text-lg">
-                {{ __('ui.reserve_now') }}
+                {{ $heroCtaText }}
                 <svg class="size-4 transition-transform group-hover:translate-y-[3px] md:size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
             </button>
         </div>
 
-        <div class="hero-dots absolute inset-x-0 bottom-4 z-[3] flex justify-center gap-2.5 md:bottom-5" aria-label="{{ __('ui.choose_image') }}"></div>
+        @if (count($heroSlideItems) > 1)
+            <div class="hero-dots absolute inset-x-0 bottom-4 z-[3] flex justify-center gap-2.5 md:bottom-5" aria-label="{{ __('ui.choose_image') }}"></div>
+        @endif
     </section>
 
     {{-- EVENT & PROMOSI (CAROUSEL DI ATAS OUTLET) --}}
@@ -480,15 +515,15 @@
             </p>
 
             <div class="outlet-row mx-auto w-full max-w-[1200px]">
-                @foreach ($outlets as $o)
+                @foreach ($outletCards as $o)
                     @php
-                        $open = (bool) $outletOpen->get($o['slug'], false);
+                        $open = $o['open'];
                         $tag  = $open ? 'a' : 'div';
                     @endphp
 
                     <{{ $tag }}
                         @if ($open) href="{{ route('reservasi.outlet', $o['slug']) }}" @else aria-disabled="true" @endif
-                        style="--card-img: url('{{ asset($o['img']) }}')"
+                        style="--card-img: {{ $o['img'] ? 'url(' . $o['img'] . ')' : 'none' }}"
                         class="outlet-card group relative isolate block min-h-[230px] overflow-hidden rounded-2xl bg-neutral-700 text-left text-white transition duration-300 hover:-translate-y-2 focus-visible:-translate-y-2 focus-visible:outline-none sm:min-h-[280px] md:min-h-[360px] md:rounded-[22px]
                                before:absolute before:inset-0 before:-z-10 before:transition-opacity before:duration-300 hover:before:opacity-90 focus-visible:before:opacity-90
                                after:absolute after:inset-0 after:-z-20 after:bg-[image:var(--card-img)] after:bg-cover after:bg-center after:transition-transform after:duration-700 hover:after:scale-110 focus-visible:after:scale-110

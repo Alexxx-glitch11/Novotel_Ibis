@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ActivityController extends Controller
 {
@@ -60,6 +61,49 @@ class ActivityController extends Controller
         $actors = User::query()->whereIn('users_id', $visibleActorIds)->orderBy('name')->get(['users_id', 'name']);
 
         return view('manager.activities.index', compact('filters', 'summary', 'activities', 'actors'));
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $validated = $request->validate([
+            'range' => ['nullable', Rule::in(self::RANGES)],
+            'activity' => ['nullable', Rule::in(self::TYPES)],
+            'actor' => ['nullable', 'regex:/^(all|[0-9]+)$/'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+        $filters = [
+            'range' => $validated['range'] ?? '7d',
+            'activity' => $validated['activity'] ?? 'all',
+            'actor' => $validated['actor'] ?? 'all',
+            'q' => trim($validated['q'] ?? ''),
+        ];
+        $rows = app(OutletAccess::class)
+            ->scopeAudit($this->periodQuery($filters['range']), $request->user());
+        $rows = $this->applyFilters($rows, $filters)
+            ->with('user')
+            ->orderByDesc('created_at')
+            ->orderByDesc('audit_logs_id')
+            ->lazy(250);
+        $filename = 'aktivitas-manager-' . now(config('reservation.timezone', 'Asia/Jakarta'))->format('Ymd-His') . '.csv';
+
+        return response()->streamDownload(function () use ($rows): void {
+            $stream = fopen('php://output', 'w');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['Waktu', 'Pengguna', 'Aktivitas', 'Referensi', 'Ringkasan perubahan'], ';');
+            $safe = fn (string $value): string => preg_match('/^\s*[=+\-@]/u', $value) ? "'" . $value : $value;
+
+            foreach ($rows as $log) {
+                $this->decorate(collect([$log]));
+                fputcsv($stream, array_map($safe, [
+                    $log->created_at?->format('Y-m-d H:i:s') ?? '—',
+                    (string) $log->actor_label,
+                    (string) $log->activity_label,
+                    (string) $log->reference_label,
+                    (string) $log->change_summary,
+                ]), ';');
+            }
+            fclose($stream);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     private function periodQuery(string $range): Builder

@@ -25,6 +25,19 @@
             @endphp
 
             <article class="rounded-2xl bg-white p-5 ring-1 ring-slate-200 md:p-6">
+                <div class="mb-4 grid grid-cols-[96px_1fr] items-center gap-4">
+                    <div class="grid h-20 place-items-center overflow-hidden rounded-xl bg-slate-100 text-xs text-slate-400">
+                        @if ($o->image_url)<img src="{{ $o->image_url }}" alt="Foto {{ $o->name }}" class="h-full w-full object-cover">@else Belum ada foto @endif
+                    </div>
+                    <form method="POST" action="{{ route('manager.outlets.image', $o) }}" enctype="multipart/form-data" class="space-y-2" data-crop-container>
+                        @csrf
+                        <label class="block text-xs font-semibold text-slate-600">Foto outlet · JPG, PNG, WebP · maks. 5 MB
+                            <input type="file" name="image" accept="image/jpeg,image/png,image/webp" data-image-crop data-crop-ratio="5:3" data-crop-label="Foto outlet" required class="mt-1 block w-full text-xs file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-2.5 file:py-1.5">
+                        </label>
+                        <p class="text-[11px] text-slate-500" data-crop-status aria-live="polite">Pilih dan sesuaikan foto sebelum disimpan.</p>
+                        <button class="rounded-lg bg-[#1f1d5c] px-3 py-1.5 text-xs font-semibold text-white">Simpan foto</button>
+                    </form>
+                </div>
                 <div class="flex flex-wrap items-start justify-between gap-3">
                     <div class="min-w-0">
                         <h2 class="text-xl font-bold text-[#14123f]">{{ $o->name }}</h2>
@@ -65,3 +78,7 @@
 
     <p class="mt-6 text-xs text-slate-500">{{ __('manager.out_note') }}</p>
 @endsection
+
+@push('scripts')
+    <script type="module" src="{{ asset('js/image-cropper.js') }}"></script>
+@endpush

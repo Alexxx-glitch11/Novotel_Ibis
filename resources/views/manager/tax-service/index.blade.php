@@ -1,18 +1,18 @@
 @extends('layouts.manager')
 
-@section('title', 'Tarif pajak dan biaya layanan')
+@section('title', __('manager.tax_page_title'))
 
 @section('content')
     {{-- Header Halaman Sesuai Foto --}}
     <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
-            <h1 class="text-2xl font-bold tracking-tight text-[#14123f]">Tarif pajak dan biaya layanan</h1>
-            <p class="mt-1 text-xs text-slate-400">Atur nilai untuk reservasi baru; transaksi yang sudah dibuat tetap memakai snapshot tarif.</p>
+            <h1 class="text-2xl font-bold tracking-tight text-[#14123f]">{{ __('manager.tax_page_title') }}</h1>
+            <p class="mt-1 text-xs text-slate-400">{{ __('manager.tax_page_help') }}</p>
         </div>
 
         {{-- Dropdown Outlet di Kanan Atas --}}
         <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-            <span>Semua outlet</span>
+            <span>{{ __('manager.report_all_outlets') }}</span>
             <svg class="size-3.5 text-slate-400" viewBox="0 0 20 20" fill="currentColor">
                 <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
             </svg>
@@ -51,11 +51,11 @@
                     <h2 class="text-lg font-bold text-slate-900">{{ $outletDisplayName }}</h2>
                     @if ($rate)
                         <span class="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
-                            Aktif
+                            {{ __('manager.rate_active') }}
                         </span>
                     @else
                         <span class="rounded-full bg-[#fef3e2] px-3 py-1 text-[11px] font-medium text-[#c28422]">
-                            Belum diatur
+                            {{ __('manager.rate_not_set') }}
                         </span>
                     @endif
                 </div>
@@ -65,17 +65,17 @@
                     {{-- Input Tarif Pajak & Biaya Layanan --}}
                     <div class="grid grid-cols-2 gap-4">
                         <div>
-                            <label class="block text-xs font-medium text-slate-600">Tarif pajak (%)</label>
+                            <label class="block text-xs font-medium text-slate-600">{{ __('manager.tax_rate') }}</label>
                             <input type="number" step="0.01" min="0" max="100" name="tax_rate"
                                    value="{{ old('tax_rate', $rate ? (float) $rate->tax_rate : '') }}"
-                                   placeholder="Masukkan tarif" required
+                                   placeholder="{{ __('manager.rate_placeholder') }}" required
                                    class="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#fbfcfe] px-3.5 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-400">
                         </div>
                         <div>
-                            <label class="block text-xs font-medium text-slate-600">Biaya layanan (%)</label>
+                            <label class="block text-xs font-medium text-slate-600">{{ __('manager.service_rate') }}</label>
                             <input type="number" step="0.01" min="0" max="100" name="service_rate"
                                    value="{{ old('service_rate', $rate ? (float) $rate->service_rate : '') }}"
-                                   placeholder="Masukkan tarif" required
+                                   placeholder="{{ __('manager.rate_placeholder') }}" required
                                    class="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#fbfcfe] px-3.5 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-400">
                         </div>
                     </div>
@@ -83,7 +83,7 @@
                     {{-- Tanggal Berlaku Mulai & Tombol Simpan --}}
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_auto] items-end pt-1">
                         <div>
-                            <label class="block text-xs font-medium text-slate-600">Berlaku mulai</label>
+                            <label class="block text-xs font-medium text-slate-600">{{ __('manager.effective_from') }}</label>
                             <input type="date" name="effective_from"
                                    value="{{ old('effective_from', max(now('Asia/Jakarta')->toDateString(), $rate?->effective_from?->toDateString() ?? '')) }}"
                                    min="{{ $rate?->effective_from?->toDateString() }}"
@@ -92,7 +92,7 @@
                         </div>
                         <button type="submit"
                                 class="rounded-xl bg-[#14123f] px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0c0a2a] focus:outline-none">
-                            Simpan perubahan
+                            {{ __('manager.rate_save') }}
                         </button>
                     </div>
                 </form>
@@ -102,24 +102,24 @@
 
     {{-- Banner Catatan Transaksi Baru --}}
     <div class="mt-6 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-        <h3 class="text-sm font-bold text-slate-900">Perubahan tarif berlaku untuk transaksi baru</h3>
-        <p class="mt-0.5 text-xs text-slate-400">Reservasi lama mempertahankan harga menu, pajak, dan biaya layanan saat dibuat.</p>
+        <h3 class="text-sm font-bold text-slate-900">{{ __('manager.rate_new_transactions') }}</h3>
+        <p class="mt-0.5 text-xs text-slate-400">{{ __('manager.rate_snapshot_help') }}</p>
     </div>
 
     {{-- Card Riwayat Perubahan Tarif --}}
     <section class="mt-6 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-        <h2 class="text-base font-bold text-slate-900">Riwayat perubahan tarif</h2>
-        <p class="mt-0.5 text-xs text-slate-400">Setiap perubahan menyimpan pengguna, waktu, nilai lama, dan nilai baru.</p>
+        <h2 class="text-base font-bold text-slate-900">{{ __('manager.rate_history') }}</h2>
+        <p class="mt-0.5 text-xs text-slate-400">{{ __('manager.rate_history_help') }}</p>
 
         <div class="mt-4 overflow-x-auto">
             <table class="w-full text-left text-xs">
                 <thead>
                     <tr class="border-b border-slate-100 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                        <th class="py-3 pr-4">TANGGAL</th>
-                        <th class="py-3 px-4">OUTLET</th>
-                        <th class="py-3 px-4">PERUBAHAN</th>
-                        <th class="py-3 px-4">NILAI LAMA → BARU</th>
-                        <th class="py-3 pl-4">DIUBAH OLEH</th>
+                        <th class="py-3 pr-4">{{ __('manager.rate_col_date') }}</th>
+                        <th class="py-3 px-4">{{ __('manager.rate_col_outlet') }}</th>
+                        <th class="py-3 px-4">{{ __('manager.rate_col_change') }}</th>
+                        <th class="py-3 px-4">{{ __('manager.rate_col_old_new') }}</th>
+                        <th class="py-3 pl-4">{{ __('manager.rate_col_changed_by') }}</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -154,7 +154,7 @@
                     @empty
                         <tr>
                             <td colspan="5" class="py-8 text-center text-xs text-slate-400">
-                                Belum ada riwayat perubahan tarif.
+                                {{ __('manager.rate_history_empty') }}
                             </td>
                         </tr>
                     @endforelse

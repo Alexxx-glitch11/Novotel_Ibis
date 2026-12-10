@@ -288,9 +288,9 @@
     $payment = $reservation->latestPayment;
     $paymentStatus = $payment?->payment_status ?? 'unpaid';
     $settings = app(\App\Services\ReservationSettings::class);
-    $bankName = $settings->bankName();
-    $bankNumber = $settings->bankAccountNumber();
-    $bankHolder = $settings->bankAccountHolder();
+    $bankAccounts = $settings->bankAccounts(true);
+    $bankGroups = collect($bankAccounts)->groupBy('category');
+    $selectedBankAcc = old('bank_destination', $payment?->bank_destination ?: ($bankAccounts[0]['account_number'] ?? ''));
     $confirmed = $paymentStatus === 'paid' && $reservation->reservation_status === 'confirmed';
     $showStatusModal = $confirmed || $paymentStatus === 'pending_verification';
     $reservationTable = $reservation->tables->first();
@@ -327,6 +327,22 @@
         </header>
 
         <div class="space-y-6 px-4 py-6 md:space-y-8 md:px-10 md:py-8">
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3.5">
+                <div>
+                    <p class="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">Kode Reservasi</p>
+                    <p class="mt-0.5 font-mono text-lg font-bold text-[#24215f]">{{ $reservation->reservation_code }}</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" data-copy-account="{{ $reservation->reservation_code }}" data-copy-label="Salin kode"
+                            class="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#24215f] ring-1 ring-indigo-200 transition hover:bg-indigo-100">
+                        Salin kode
+                    </button>
+                    <button type="button" id="btn-open-purchase-summary"
+                            class="rounded-lg bg-[#24215f] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#181644]">
+                        Lihat rincian pembelian
+                    </button>
+                </div>
+            </div>
             @if (session('reservation_created'))
                 <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">{{ __('confirm.reservation_created_notice') }}</div>
             @elseif (session('payment_submitted'))
@@ -334,6 +350,32 @@
             @endif
             @if ($errors->any())
                 <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{{ $errors->first() }}</div>
+            @endif
+            @php
+                $tz = config('reservation.timezone');
+                $dueAt = $reservation->payment_due_at?->copy()->timezone($tz)->locale('id');
+                $dueLabel = $dueAt ? $dueAt->translatedFormat('l, d F Y H:i') . ' WIB' : null;
+                $displayDueAt = ($reservation->created_at ?? now())->copy()->addMinutes($settings->paymentWindowMinutes());
+                if ($reservation->payment_due_at && $displayDueAt->gt($reservation->payment_due_at)) {
+                    $displayDueAt = $reservation->payment_due_at->copy();
+                }
+                $displayDueLabel = $displayDueAt->timezone($tz)->locale('id')->translatedFormat('l, d F Y H:i') . ' WIB';
+            @endphp
+            @if ($reservation->reservation_status === 'expired')
+                <div class="rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-sm text-slate-700" role="status">
+                    <p class="font-bold">Reservasi kedaluwarsa</p>
+                    <p class="mt-1 text-xs">Batas waktu pembayaran telah berakhir sehingga meja dilepas otomatis. Silakan buat reservasi baru.</p>
+                </div>
+            @elseif ($reservation->reservation_status === 'pending_payment' && $dueLabel)
+                <div class="rounded-xl border px-4 py-3 text-sm {{ $paymentStatus === 'pending_verification' ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-orange-200 bg-orange-50 text-orange-900' }}" role="status">
+                    @if ($paymentStatus === 'pending_verification')
+                        <p class="font-bold">Bukti diterima — meja Anda ditahan</p>
+                        <p class="mt-1 text-xs">Meja ditahan sampai Finance mengonfirmasi pembayaran, paling lama hingga <strong>{{ $dueLabel }}</strong>.</p>
+                    @else
+                        <p class="font-bold">Segera lakukan pembayaran</p>
+                        <p class="mt-1 text-xs">Kirim bukti pembayaran sebelum <strong>{{ $displayDueLabel }}</strong>. Lewat dari batas itu, reservasi dibatalkan otomatis dan meja kembali tersedia untuk tamu lain.</p>
+                    @endif
+                </div>
             @endif
             @if ($paymentStatus === 'rejected')
                 <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-800" role="alert">
@@ -360,7 +402,17 @@
                     @endif
                     <p class="mt-1 text-sm text-slate-700">{{ $reservation->reservation_date->locale($loc)->translatedFormat('l, d F Y') }}</p>
                     <p class="mt-2 text-sm text-slate-700">{{ substr($reservation->start_time, 0, 5) }} WIB</p>
-                    <p class="mt-2 text-sm text-slate-700">{{ $reservationTable ? (__('confirm.table_word') . ' ' . $reservationTable->table_code . ' · ' . $reservationTable->area?->name) : 'Tanpa pilih kursi (Mengikuti Event)' }} · {{ $guestsText }}</p>
+                    @php
+                        $isNoTableEvent = $reservation->eventContent && ! $reservation->eventContent->requires_table;
+                        $isSeatBookingRes = $reservation->tables->contains(fn ($t) => (int) ($t->pivot->booked_seats ?? 0) > 0);
+                        $formattedConfirmSelection = $reservation->tables->isNotEmpty()
+                            ? \App\Models\Table::formatSelectionDetail($reservation->tables, $isSeatBookingRes)
+                            : '';
+                        $confirmTableText = $formattedConfirmSelection !== ''
+                            ? $formattedConfirmSelection . ($reservationTable?->area?->name ? ' · ' . $reservationTable->area->name : '')
+                            : ($isNoTableEvent ? 'Tanpa pilih kursi (Mengikuti Event)' : 'Diatur oleh Kasir (Rombongan)');
+                    @endphp
+                    <p class="mt-2 text-sm text-slate-700">{{ $confirmTableText }} · {{ $guestsText }}</p>
                 </section>
             </div>
 
@@ -408,15 +460,42 @@
             <form id="payment-proof-form" method="POST" action="{{ route('reservasi.payment-proof', ['outlet' => $outlet->code, 'code' => $reservation->reservation_code]) }}" enctype="multipart/form-data">
                 @csrf
                 <section class="rounded-xl border border-slate-200 p-5 md:p-6">
-                    <div class="flex flex-wrap items-center justify-between gap-3">
-                        <div><h2 class="font-bold text-[#24215f]">{{ __('confirm.bank_title') }}</h2>
-                            @if ($bankNumber && $bankName && $bankHolder)
-                                <p class="mt-2 text-sm text-slate-700">{{ $bankName }} <span class="px-1 text-slate-300">·</span> <span class="font-mono font-medium">{{ $bankNumber }}</span> <span class="px-1 text-slate-300">·</span> {{ __('confirm.bank_holder', ['name' => $bankHolder]) }}</p>
-                            @else
-                                <p class="mt-2 text-sm text-amber-800">{{ __('confirm.bank_missing_confirm') }}</p>
-                            @endif
-                        </div>
-                        @if ($bankNumber)<button type="button" id="copy-bank" class="rounded-lg bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-[#24215f] hover:bg-indigo-100" data-account="{{ $bankNumber }}">{{ __('confirm.copy_account') }}</button>@endif
+                    <div>
+                        <h2 class="font-bold text-[#24215f]">{{ __('confirm.bank_title') }}</h2>
+                        @if ($bankGroups->isNotEmpty())
+                            <div class="mt-3 space-y-4">
+                                @foreach ($bankGroups as $categoryName => $groupItems)
+                                    <div>
+                                        <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $categoryName }}</p>
+                                        <div class="grid gap-2.5 sm:grid-cols-2">
+                                            @foreach ($groupItems as $bank)
+                                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#fbfcfe] p-3.5 transition hover:border-[#24215f]/40 has-[:checked]:border-[#24215f] has-[:checked]:bg-indigo-50/40">
+                                                    <div class="flex min-w-0 items-start gap-2.5">
+                                                        @if ($paymentStatus !== 'pending_verification' && ! $confirmed)
+                                                            <input type="radio" name="bank_destination"
+                                                                   value="{{ $bank['account_number'] }}"
+                                                                   @checked($selectedBankAcc === $bank['account_number'])
+                                                                   class="mt-1 size-4 accent-[#24215f]">
+                                                        @endif
+                                                        <div class="min-w-0 text-sm">
+                                                            <p class="font-semibold text-[#24215f]">{{ $bank['bank_name'] }}</p>
+                                                            <p class="font-mono text-xs font-semibold text-slate-800">{{ $bank['account_number'] }}</p>
+                                                            <p class="truncate text-xs text-slate-500">{{ __('confirm.bank_holder', ['name' => $bank['account_holder']]) }}</p>
+                                                        </div>
+                                                    </div>
+                                                    <button type="button" data-copy-account="{{ $bank['account_number'] }}"
+                                                            class="shrink-0 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-[#24215f] hover:bg-indigo-100">
+                                                        {{ __('confirm.copy_account') }}
+                                                    </button>
+                                                </label>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @else
+                            <p class="mt-2 text-sm text-amber-800">{{ __('confirm.bank_missing_confirm') }}</p>
+                        @endif
                     </div>
 
                     @if ($paymentStatus === 'pending_verification' || $confirmed)
@@ -450,7 +529,7 @@
                                     <div class="proof-preview-actions">
                                         <button type="button" id="proof-preview-view" class="proof-btn-view">Lihat Preview</button>
                                         <label for="payment-proof" class="proof-btn-change">Ganti file</label>
-                                        <button type="button" id="proof-preview-clear" class="proof-btn-clear">Hapus</button>
+                                        <button type="button" id="proof-preview-clear" class="proof-btn-clear">{{ __('ui.delete') }}</button>
                                     </div>
                                 </div>
                             </div>
@@ -477,6 +556,90 @@
     </section>
 </div>
 
+@php
+    $openPurchasePopup = ! $showStatusModal && ((bool) session('reservation_created') || request()->boolean('rincian'));
+@endphp
+<div id="purchase-summary-modal"
+     class="fixed inset-0 z-[105] {{ $openPurchasePopup ? 'flex' : 'hidden' }} items-center justify-center overflow-y-auto bg-slate-900/55 px-4 py-6 backdrop-blur-[4px]"
+     role="dialog" aria-modal="true" aria-labelledby="purchase-summary-title">
+    <section class="my-auto w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-black/10">
+        <header class="flex items-start justify-between gap-3 bg-[#24215f] px-6 py-5 text-white">
+            <div>
+                <p class="text-[11px] font-semibold tracking-wider text-indigo-200 uppercase">Reservasi Tercatat</p>
+                <h2 id="purchase-summary-title" class="mt-1 text-lg font-bold">Rincian Pembelian</h2>
+                <p class="mt-0.5 text-xs text-white/75">Periksa kode reservasi &amp; rincian tagihan sebelum melakukan pembayaran.</p>
+            </div>
+            <button type="button" id="btn-close-purchase-summary" aria-label="Tutup rincian"
+                    class="grid size-8 shrink-0 place-items-center rounded-lg bg-white/15 text-sm font-semibold text-white hover:bg-white/25">✕</button>
+        </header>
+
+        <div class="max-h-[72vh] space-y-4 overflow-y-auto p-5 md:px-6">
+            <div class="flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3">
+                <div>
+                    <p class="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{{ __('confirm.m_code') }}</p>
+                    <p class="mt-0.5 font-mono text-lg font-bold text-[#24215f]">{{ $reservation->reservation_code }}</p>
+                </div>
+                <button type="button" data-copy-account="{{ $reservation->reservation_code }}" data-copy-label="Salin kode"
+                        class="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#24215f] ring-1 ring-indigo-200 transition hover:bg-indigo-100">
+                    Salin kode
+                </button>
+            </div>
+
+            <dl class="grid gap-2 rounded-xl bg-slate-50 p-4 text-xs ring-1 ring-slate-200/80">
+                <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_guest') }}</dt><dd class="text-right font-semibold text-slate-800">{{ $reservation->customer_name }}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_outlet') }}</dt><dd class="text-right font-medium text-slate-800">{{ $outlet->name }}{{ $reservationTable?->area?->name ? ' · ' . $reservationTable->area->name : '' }}</dd></div>
+                @if ($reservation->eventContent)
+                    <div class="flex justify-between gap-3"><dt class="text-slate-500">Event</dt><dd class="text-right font-semibold text-[#24215f]">{{ $reservation->eventContent->title }}</dd></div>
+                @endif
+                <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_when') }}</dt><dd class="text-right font-medium text-slate-800">{{ $reservation->reservation_date->locale($loc)->translatedFormat('l, d M Y') }} · {{ substr($reservation->start_time, 0, 5) }} WIB</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_table') }}</dt><dd class="text-right font-medium text-slate-800">{{ $confirmTableText }} · {{ $guestsText }}</dd></div>
+            </dl>
+
+            <div class="rounded-xl border border-slate-200 p-4 text-xs">
+                <p class="font-bold text-slate-800">Rincian Item &amp; Biaya</p>
+                <div class="mt-2.5 divide-y divide-slate-100">
+                    @if ($eventPkgTotal > 0)
+                        <div class="flex items-center justify-between gap-3 py-2">
+                            <span class="font-medium text-[#24215f]">Paket Event: {{ $reservation->eventContent?->title ?? 'Event' }} × {{ $reservation->guest_count }}</span>
+                            <span class="font-medium text-slate-800">{{ $money($eventPkgTotal) }}</span>
+                        </div>
+                    @endif
+                    @forelse ($reservation->items as $item)
+                        <div class="flex items-center justify-between gap-3 py-2">
+                            <span class="text-slate-700">{{ $item->item_name_snapshot }} × {{ $item->quantity }}</span>
+                            <span class="font-medium text-slate-800">{{ $money($item->line_total) }}</span>
+                        </div>
+                    @empty
+                        @if ($eventPkgTotal <= 0)
+                            <p class="py-2 text-slate-400">{{ __('ui.no_menu_ordered') }}</p>
+                        @endif
+                    @endforelse
+                </div>
+                <dl class="mt-2 space-y-1.5 border-t border-slate-200 pt-2.5 text-slate-600">
+                    <div class="flex justify-between gap-3"><dt>{{ __('ui.menu_subtotal') }}</dt><dd class="font-medium text-slate-800">{{ $money($reservation->subtotal) }}</dd></div>
+                    <div class="flex justify-between gap-3"><dt>{{ __('ui.service_charge', ['rate' => number_format((float) $reservation->service_rate_percent, 0)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($reservation->service_amount) }}</dd></div>
+                    <div class="flex justify-between gap-3"><dt>{{ __('ui.tax', ['rate' => number_format((float) $reservation->tax_rate_percent, 0)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($reservation->tax_amount) }}</dd></div>
+                    <div class="flex justify-between gap-3 border-t border-slate-200 pt-2 text-sm font-bold text-[#24215f]"><dt>{{ __('ui.total_payment') }}</dt><dd>{{ $money($reservation->grand_total) }}</dd></div>
+                </dl>
+            </div>
+
+            @if ($reservation->reservation_status === 'pending_payment' && $dueLabel && $paymentStatus !== 'pending_verification')
+                <div class="rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-xs text-orange-900">
+                    Meja Anda ditahan otomatis. Segera kirim bukti pembayaran sebelum <strong>{{ $displayDueLabel }}</strong>.
+                </div>
+            @endif
+        </div>
+
+        <footer class="border-t border-slate-200 bg-slate-50 px-6 py-4">
+            <button type="button" id="btn-proceed-to-payment"
+                    class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#24215f] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#181644]">
+                <span>Lanjut ke Pembayaran</span>
+                <span aria-hidden="true">→</span>
+            </button>
+        </footer>
+    </section>
+</div>
+
 @if ($showStatusModal)
     <div class="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-900/45 px-4 py-6 backdrop-blur-[4px]" role="presentation">
         <section class="my-auto w-full max-w-md overflow-hidden rounded-xl bg-white shadow-2xl ring-1 ring-black/10" role="dialog" aria-modal="true" aria-labelledby="payment-status-title">
@@ -497,7 +660,7 @@
                     <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_outlet') }}</dt><dd class="text-right font-medium text-slate-800">{{ $outlet->name }}{{ $reservationTable?->area?->name ? ' - ' . $reservationTable->area->name : '' }}</dd></div>
                     <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_when') }}</dt><dd class="text-right font-medium text-slate-800">{{ $reservation->reservation_date->locale($loc)->translatedFormat('d M Y') }} · {{ substr($reservation->start_time, 0, 5) }} WIB</dd></div>
                     <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_guests') }}</dt><dd class="text-right font-medium text-slate-800">{{ $guestsText }}</dd></div>
-                    <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_table') }}</dt><dd class="text-right font-medium text-slate-800">{{ $reservationTable ? ($reservationTable->table_code . ' · ' . $reservationTable->area?->name) : 'Tanpa pilih kursi (Event)' }}</dd></div>
+                    <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ __('confirm.m_table') }}</dt><dd class="text-right font-medium text-slate-800">{{ $formattedConfirmSelection !== '' ? ($formattedConfirmSelection . ($reservationTable?->area?->name ? ' · ' . $reservationTable->area->name : '')) : ($isNoTableEvent ? 'Tanpa pilih kursi (Event)' : 'Diatur oleh Kasir') }}</dd></div>
                     <div class="flex justify-between gap-3 border-t border-slate-100 pt-2"><dt class="text-slate-500">{{ __('confirm.m_total') }}</dt><dd class="text-right font-semibold text-slate-900">{{ $money($reservation->grand_total) }}</dd></div>
                 </dl>
                 @if ($confirmed && $qrDataUri)
@@ -528,7 +691,7 @@
     <div class="cp-card">
         <div class="cp-head">
             <div class="cp-head-info">
-                <h3 id="cp-modal-title" class="cp-title">Pratinjau Bukti Transfer</h3>
+                <h3 id="cp-modal-title" class="cp-title">{{ __('ui.proof_preview') }}</h3>
                 <p id="cp-modal-subtitle" class="cp-subtitle"></p>
             </div>
             <div class="cp-tools">
@@ -539,7 +702,7 @@
                 <button type="button" id="cp-rotate-left" class="cp-tool-btn" title="Putar kiri 90°">↺</button>
                 <span id="cp-rotate-label" class="cp-tool-label" style="min-width:34px;">0°</span>
                 <button type="button" id="cp-rotate-right" class="cp-tool-btn" title="Putar kanan 90°">↻</button>
-                <button type="button" id="cp-zoom-reset" class="cp-reset-btn">Reset</button>
+                <button type="button" id="cp-zoom-reset" class="cp-reset-btn">{{ __('ui.reset') }}</button>
                 <button type="button" id="cp-modal-close" class="cp-close-btn" aria-label="Tutup pratinjau">✕</button>
             </div>
         </div>
@@ -630,7 +793,7 @@
         cpBaseH = 0;
         cpStage.style.width = '';
         cpStage.style.height = '';
-        cpTitle.textContent = currentFileName || 'Pratinjau Bukti Transfer';
+        cpTitle.textContent = currentFileName || @json(__('ui.proof_preview'));
         cpSubtitle.textContent = currentFileMeta || '';
         cpModal.hidden = false;
         document.body.style.overflow = 'hidden';
@@ -754,14 +917,41 @@
         }
     });
     form?.addEventListener('submit', () => { if (submit) { submit.disabled = true; submit.textContent = T.sending; } });
-    document.getElementById('copy-bank')?.addEventListener('click', async event => {
-        const button = event.currentTarget;
-        try { await navigator.clipboard.writeText(button.dataset.account); button.textContent = T.copied; setTimeout(() => button.textContent = T.copy, 1800); }
-        catch { button.textContent = button.dataset.account; }
+    document.querySelectorAll('[data-copy-account]').forEach(button => {
+        button.addEventListener('click', async event => {
+            event.preventDefault();
+            event.stopPropagation();
+            const acc = button.dataset.copyAccount;
+            const origLabel = button.dataset.copyLabel || T.copy;
+            try { await navigator.clipboard.writeText(acc); button.textContent = T.copied; setTimeout(() => button.textContent = origLabel, 1800); }
+            catch { button.textContent = acc; }
+        });
     });
     @if ($paymentStatus === 'pending_verification')
         setTimeout(() => window.location.reload(), 30000);
     @endif
+
+    const purchaseModal = document.getElementById('purchase-summary-modal');
+    const closePurchaseModal = (scrollToPayment = false) => {
+        if (!purchaseModal) return;
+        purchaseModal.classList.add('hidden');
+        purchaseModal.classList.remove('flex');
+        if (scrollToPayment) {
+            document.getElementById('payment-proof-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    };
+    const openPurchaseModal = () => {
+        if (!purchaseModal) return;
+        purchaseModal.classList.remove('hidden');
+        purchaseModal.classList.add('flex');
+    };
+    document.getElementById('btn-open-purchase-summary')?.addEventListener('click', openPurchaseModal);
+    document.getElementById('btn-close-purchase-summary')?.addEventListener('click', () => closePurchaseModal(false));
+    document.getElementById('btn-proceed-to-payment')?.addEventListener('click', () => closePurchaseModal(true));
+    purchaseModal?.addEventListener('click', e => { if (e.target === purchaseModal) closePurchaseModal(false); });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && purchaseModal?.classList.contains('flex')) closePurchaseModal(false);
+    });
 })();
 </script>
 @endpush

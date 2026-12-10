@@ -1,45 +1,45 @@
 @extends('layouts.cashier')
 
-@section('title', 'Reservasi')
+@section('title', __('cashier.reservations_title'))
 
 @section('content')
 <div class="cashier-page-head-row">
     <div class="cashier-page-head">
-        <h1>Reservasi</h1>
-        <p>Lihat jadwal outlet dan catat kedatangan tamu secara bertahap.</p>
+        <h1>{{ __('cashier.reservations_title') }}</h1>
+        <p>{{ __('cashier.reservations_subtitle') }}</p>
     </div>
     <span class="cashier-outlet-badge">{{ $activeOutlet?->name ?? 'Semua outlet' }}</span>
 </div>
 
 {{-- Filter Bar --}}
-<section class="cashier-filter-card" aria-label="Filter daftar reservasi">
+<section class="cashier-filter-card" aria-label="{{ __('cashier.filter_reservations') }}">
     <form method="GET" action="{{ route('cashier.reservations.index') }}" class="cashier-filter-row">
         @if ($outletId)
             <input type="hidden" name="outlet" value="{{ $outletId }}">
         @endif
         <div class="cashier-filter-date">
-            <input type="date" name="date" value="{{ $date }}" onchange="this.form.submit()" aria-label="Tanggal reservasi"
+            <input type="date" name="date" value="{{ $date }}" onchange="this.form.submit()" aria-label="{{ __('cashier.reservation_date') }}"
                    class="cashier-input">
             @if ($date !== '')
                 <a href="{{ route('cashier.reservations.index', array_filter(['outlet' => $outletId, 'status' => $status !== 'all' ? $status : null, 'area' => $areaId > 0 ? $areaId : null, 'q' => $search !== '' ? $search : null])) }}"
-                   title="Semua tanggal aktif" class="cashier-btn cashier-btn-outline" style="min-height:42px;padding:0 10px;font-size:12px;">
-                    Semua
+                   title="{{ __('cashier.all_active_dates') }}" class="cashier-btn cashier-btn-outline" style="min-height:42px;padding:0 10px;font-size:12px;">
+                    {{ __('cashier.all') }}
                 </a>
             @endif
         </div>
         <div class="cashier-filter-select">
-            <select name="status" onchange="this.form.submit()" aria-label="Filter status" class="cashier-select">
-                <option value="all" @selected($status === 'all')>Semua status</option>
-                <option value="confirmed" @selected($status === 'confirmed')>Belum check-in</option>
-                <option value="partially_arrived" @selected($status === 'partially_arrived')>Sebagian hadir</option>
-                <option value="checked_in" @selected($status === 'checked_in')>Sudah check-in</option>
-                <option value="pending_payment" @selected($status === 'pending_payment')>Menunggu bayar</option>
-                <option value="cancelled" @selected($status === 'cancelled')>Dibatalkan</option>
+            <select name="status" onchange="this.form.submit()" aria-label="{{ __('cashier.filter_status') }}" class="cashier-select">
+                <option value="all" @selected($status === 'all')>{{ __('cashier.all_statuses') }}</option>
+                <option value="confirmed" @selected($status === 'confirmed')>{{ __('cashier.not_checked_in') }}</option>
+                <option value="partially_arrived" @selected($status === 'partially_arrived')>{{ __('cashier.partially_arrived') }}</option>
+                <option value="checked_in" @selected($status === 'checked_in')>{{ __('cashier.checked_in') }}</option>
+                <option value="pending_payment" @selected($status === 'pending_payment')>{{ __('cashier.awaiting_payment') }}</option>
+                <option value="cancelled" @selected($status === 'cancelled')>{{ __('cashier.cancelled') }}</option>
             </select>
         </div>
         <div class="cashier-filter-select">
-            <select name="area" onchange="this.form.submit()" aria-label="Filter area" class="cashier-select">
-                <option value="0">Semua area</option>
+            <select name="area" onchange="this.form.submit()" aria-label="{{ __('cashier.filter_area') }}" class="cashier-select">
+                <option value="0">{{ __('cashier.all_areas') }}</option>
                 @foreach ($areas as $a)
                     <option value="{{ $a->areas_id }}" @selected($areaId === (int) $a->areas_id)>{{ $a->name }}</option>
                 @endforeach
@@ -49,25 +49,25 @@
             <svg class="cashier-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
             </svg>
-            <input type="search" name="q" value="{{ $search }}" placeholder="Cari nama atau kode reservasi..."
-                   aria-label="Cari nama atau kode reservasi" class="cashier-input">
+            <input type="search" name="q" value="{{ $search }}" placeholder="{{ __('cashier.reservation_search') }}"
+                   aria-label="{{ __('cashier.search_reservation_label') }}" class="cashier-input">
         </div>
         <div class="cashier-filter-actions">
-            <button type="submit" class="cashier-btn cashier-btn-primary" style="min-height:42px;min-width:96px;">Cari</button>
+            <button type="submit" class="cashier-btn cashier-btn-primary" style="min-height:42px;min-width:96px;">{{ __('cashier.search') }}</button>
             @if ($date !== '' || $status !== 'all' || $areaId > 0 || $search !== '')
                 <a href="{{ route('cashier.reservations.index', array_filter(['outlet' => $outletId])) }}"
                    class="cashier-btn cashier-btn-outline" style="min-height:42px;">
-                    Reset
+                    {{ __('cashier.reset') }}
                 </a>
             @endif
         </div>
     </form>
 </section>
 
-{{-- 4 Metric Cards (Figma 433:267) --}}
+{{-- 4 Metric Cards --}}
 <section class="cashier-metrics-4">
     <div class="cashier-metric">
-        <span translate="no" class="cashier-metric-icon is-blue">R</span>
+        <span class="cashier-metric-icon is-blue">@include('partials.backend-icon', ['name' => 'calendar', 'class' => 'size-[18px]'])</span>
         <div class="min-w-0">
             <p class="cashier-metric-label">{{ $isToday ? 'Reservasi aktif' : 'Reservasi ' . $dateLabel }}</p>
             <p class="cashier-metric-val">{{ $metrics['day_total'] }}</p>
@@ -76,27 +76,27 @@
     </div>
 
     <div class="cashier-metric">
-        <span translate="no" class="cashier-metric-icon is-amber">…</span>
+        <span class="cashier-metric-icon is-amber">@include('partials.backend-icon', ['name' => 'clock', 'class' => 'size-[18px]'])</span>
         <div class="min-w-0">
-            <p class="cashier-metric-label">Belum check-in</p>
+            <p class="cashier-metric-label">{{ __('cashier.not_checked_in') }}</p>
             <p class="cashier-metric-val">{{ $metrics['not_checked_in'] }}</p>
             <p class="cashier-metric-note">Sesuai jadwal terpilih</p>
         </div>
     </div>
 
     <div class="cashier-metric">
-        <span translate="no" class="cashier-metric-icon is-green">✓</span>
+        <span class="cashier-metric-icon is-green">@include('partials.backend-icon', ['name' => 'check', 'class' => 'size-[18px]'])</span>
         <div class="min-w-0">
-            <p class="cashier-metric-label">Sudah check-in</p>
+            <p class="cashier-metric-label">{{ __('cashier.checked_in') }}</p>
             <p class="cashier-metric-val">{{ $metrics['checked_in'] }}</p>
-            <p class="cashier-metric-note">Kedatangan tercatat</p>
+            <p class="cashier-metric-note">{{ __('cashier.arrivals_recorded') }}</p>
         </div>
     </div>
 
     <div class="cashier-metric">
-        <span translate="no" class="cashier-metric-icon is-blue">→</span>
+        <span class="cashier-metric-icon is-blue">@include('partials.backend-icon', ['name' => 'arrow-up-right', 'class' => 'size-[18px]'])</span>
         <div class="min-w-0">
-            <p class="cashier-metric-label">Kedatangan 2 jam</p>
+            <p class="cashier-metric-label">{{ __('cashier.arrivals_two_hours') }}</p>
             <p class="cashier-metric-val">{{ $metrics['upcoming_two_hours'] }}</p>
             <p class="cashier-metric-note">Perlu disiapkan outlet</p>
         </div>
@@ -119,8 +119,8 @@
                 <thead>
                     <tr style="background:var(--bg-page);">
                         <th>Jam</th>
-                        <th>Tamu / Kode</th>
-                        <th>Meja</th>
+                        <th>{{ __('cashier.guest_code') }}</th>
+                        <th>{{ __('cashier.table') }}</th>
                         <th>Hadir</th>
                         <th>Aksi</th>
                     </tr>
@@ -130,9 +130,10 @@
                         @php
                             $arrived = (int) ($row->checkIns->max('cumulative_guest_count') ?? 0);
                             $isSelected = $selectedReservation && $selectedReservation->reservations_id === $row->reservations_id;
+                            $isNoTableEv = $row->eventContent && ! $row->eventContent->requires_table;
                             $tableText = $row->tables->isNotEmpty()
                                 ? $row->tables->map(fn ($t) => $t->table_code . ($t->area ? ' • ' . $t->area->name : ''))->implode(', ')
-                                : 'Tanpa kursi';
+                                : ($isNoTableEv ? 'Tanpa kursi (Event)' : 'Perlu pilih meja (Kasir)');
                             $pillClass = $arrived >= $row->guest_count && $row->guest_count > 0
                                 ? 'is-green'
                                 : ($arrived > 0 ? 'is-amber' : 'is-neutral');
@@ -208,8 +209,8 @@
         {{-- Card 1: Pindai QR reservasi --}}
         <section class="cashier-card cashier-card-pad">
             <div class="flex items-center gap-3.5">
-                <div style="width:50px;height:50px;border-radius:10px;background:var(--brand-soft);color:var(--brand-navy);display:grid;place-items:center;font-size:15px;font-weight:600;flex-shrink:0;">
-                    QR
+                <div style="width:46px;height:46px;border-radius:10px;background:var(--brand-soft);color:var(--brand-navy);display:grid;place-items:center;flex-shrink:0;">
+                    @include('partials.backend-icon', ['name' => 'qr', 'class' => 'size-5'])
                 </div>
                 <h2 class="cashier-card-title" style="font-size:16px;">Pindai QR reservasi</h2>
             </div>
@@ -239,7 +240,7 @@
                 <p style="margin:0;font-size:12px;color:var(--text-muted);">{{ $tableLabel }}</p>
                 @if ($selectedReservation->notes)
                     <div class="mt-3 rounded-lg border border-indigo-200 bg-[#f5f7ff] px-3 py-2 text-xs text-[#21265d]">
-                        <span class="font-semibold">Catatan pelanggan:</span> {{ $selectedReservation->notes }}
+                        <span class="font-semibold">{{ __('cashier.customer_note') }}</span> {{ $selectedReservation->notes }}
                     </div>
                 @endif
 
@@ -261,30 +262,56 @@
                 <div class="cashier-progress-track">
                     <div class="cashier-progress-bar" style="width:{{ $pct }}%;"></div>
                 </div>
-                <p style="margin:7px 0 0;font-size:11.5px;color:var(--text-muted);">{{ $arrivedCount }} dari {{ $selectedReservation->guest_count }} tamu sudah hadir</p>
+                <div class="mt-2 flex items-center justify-between text-[11.5px] text-slate-500 tabular-nums">
+                    <span>{{ $arrivedCount }} dari {{ $selectedReservation->guest_count }} tamu sudah hadir</span>
+                    <strong class="{{ $remaining > 0 ? 'text-[#21265d]' : 'text-[#147a4f]' }}">Sisa {{ $remaining }} org</strong>
+                </div>
 
                 @if ($isPaid && in_array($selectedReservation->reservation_status, ['confirmed', 'partially_arrived'], true) && $remaining > 0)
-                    <form method="POST" action="{{ route('cashier.checkin.record', $selectedReservation) }}" class="mt-4">
-                        @csrf
-                        <div class="flex flex-wrap items-center gap-2" data-stepper>
-                            <button type="button" data-step-dec aria-label="Kurangi" class="cashier-step-btn is-minus" style="width:42px;height:38px;">−</button>
-                            <input type="number" name="guest_count_arrived" min="1" max="{{ $remaining }}" value="{{ $remaining }}" required class="cashier-input cashier-step-input" style="min-height:38px !important;">
-                            <button type="button" data-step-inc aria-label="Tambah" class="cashier-step-btn is-plus" style="width:42px;height:38px;">+</button>
-                            <button type="submit" class="cashier-btn cashier-btn-primary" style="flex:1;min-height:38px;">Simpan check-in</button>
+                    <p class="mt-3 text-[11.5px] leading-snug text-slate-500">
+                        Setiap kloter tamu yang tiba wajib memindai QR reservasi terlebih dahulu.
+                    </p>
+                    <div class="mt-3 flex flex-col gap-2">
+                        <button type="button"
+                                data-open-qr-scanner
+                                data-verify-reservation-id="{{ $selectedReservation->reservations_id }}"
+                                data-verify-reservation-label="{{ $selectedReservation->customer_name }} ({{ $selectedReservation->reservation_code }} · Sisa {{ $remaining }}/{{ $selectedReservation->guest_count }} org)"
+                                class="cashier-btn cashier-btn-primary" style="width:100%;">
+                            Pindai QR Rombongan
+                        </button>
+                        <a href="{{ route('cashier.reservations.show', array_filter(['reservation' => $selectedReservation->reservations_id, 'outlet' => $outletId])) }}"
+                           class="cashier-btn cashier-btn-outline cashier-btn-sm" style="width:100%;">
+                            Buka Detail Reservasi →
+                        </a>
+                    </div>
+                @elseif ($selectedReservation->reservation_status === 'checked_in' || ($selectedReservation->guest_count > 0 && $arrivedCount >= $selectedReservation->guest_count))
+                    <div class="mt-3 space-y-2.5">
+                        <div class="rounded-lg border border-emerald-200 bg-[#e3f5eb] px-3 py-2 text-xs font-medium text-[#147a4f]">
+                            Kuota Penuh ({{ $arrivedCount }}/{{ $selectedReservation->guest_count }} hadir) — Tamu ekstra arahkan ke pemesanan biasa.
                         </div>
-                        <input type="text" name="notes" maxlength="255" placeholder="Catatan opsional (mis. meja digabung)" class="cashier-input mt-2.5">
-                    </form>
-                @elseif ($selectedReservation->reservation_status === 'checked_in')
-                    <span class="cashier-pill is-green" style="margin-top:14px;">Semua tamu sudah check-in</span>
+                        @if ($selectedReservation->outlet?->code)
+                            <a href="{{ route('reservasi.outlet', ['outlet' => $selectedReservation->outlet->code]) }}"
+                               target="_blank" rel="noopener"
+                               class="cashier-btn cashier-btn-outline cashier-btn-sm" style="width:100%;">
+                                Buka Pemesanan Biasa ↗
+                            </a>
+                        @endif
+                    </div>
                 @elseif ($selectedReservation->reservation_status === 'completed')
-                    <span class="cashier-pill is-green" style="margin-top:14px;">Kunjungan selesai</span>
+                    <span class="cashier-pill is-green" style="margin-top:14px;">{{ __('cashier.completed_visits') }}</span>
+                @else
+                    <a href="{{ route('cashier.reservations.show', array_filter(['reservation' => $selectedReservation->reservations_id, 'outlet' => $outletId])) }}"
+                       class="cashier-btn cashier-btn-outline cashier-btn-sm mt-3" style="width:100%;">
+                        Buka Detail Reservasi →
+                    </a>
                 @endif
 
                 @if (in_array($selectedReservation->reservation_status, ['checked_in', 'partially_arrived'], true) && $arrivedCount > 0)
-                    <form method="POST" action="{{ route('cashier.checkin.complete', $selectedReservation) }}" class="mt-3">
+                    <form method="POST" action="{{ route('cashier.checkin.complete', $selectedReservation) }}" class="mt-3"
+                          onsubmit="return confirm(@json(__('portal.checkout_confirm'))) ">
                         @csrf
-                        <button type="submit" class="cashier-btn cashier-btn-outline" style="width:100%;">
-                            Tandai kunjungan selesai ✓
+                        <button type="submit" class="cashier-btn cashier-btn-primary cashier-btn-sm" style="width:100%;">
+                            {{ __('portal.checkout_label') }}
                         </button>
                     </form>
                 @endif

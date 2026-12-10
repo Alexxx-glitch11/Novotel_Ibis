@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -25,6 +26,8 @@ class FinancePaymentController extends Controller
     public function __construct(
         private readonly ReservationAvailability $availability,
         private readonly OutletAccess $outletAccess,
+        private readonly \App\Services\ReservationNotifier $notifier,
+        private readonly \App\Services\ReservationSettings $settings,
     )
     {
     }
@@ -179,6 +182,60 @@ class FinancePaymentController extends Controller
         ]);
     }
 
+    public function exportHistory(Request $request): StreamedResponse
+    {
+        $filters = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
+            'status' => ['nullable', Rule::in(['all', 'paid', 'rejected'])],
+            'outlet' => ['nullable', 'integer', 'min:1'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+        $outletId = $this->resolveOutletId($request);
+        $search = trim($filters['q'] ?? '');
+        $status = $filters['status'] ?? 'all';
+        $from = $filters['from'] ?? '';
+        $to = $filters['to'] ?? '';
+        $rows = $this->scopePaymentOutlets(Payment::with(['reservation.outlet', 'verifiedBy']), $request, $outletId)
+            ->whereIn('payment_status', ['paid', 'rejected'])
+            ->when(in_array($status, ['paid', 'rejected'], true), fn (Builder $q) => $q->where('payment_status', $status))
+            ->when($from !== '', fn (Builder $q) => $q->whereDate('created_at', '>=', $from))
+            ->when($to !== '', fn (Builder $q) => $q->whereDate('created_at', '<=', $to))
+            ->when($search !== '', function (Builder $q) use ($search): void {
+                $q->whereHas('reservation', fn (Builder $r) => $r
+                    ->where('reservation_code', 'like', "%{$search}%")
+                    ->orWhere('customer_name', 'like', "%{$search}%"));
+            })
+            ->orderByRaw('COALESCE(verified_at, proof_uploaded_at, created_at) DESC')
+            ->orderByDesc('payments_id')
+            ->lazy(300);
+
+        $filename = 'riwayat-pembayaran-' . ($from ?: ($to ?: now('Asia/Jakarta')->toDateString())) . ($to ? '-' . $to : '') . '.csv';
+
+        return response()->streamDownload(function () use ($rows): void {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Kode Reservasi', 'Nama Tamu', 'Outlet', 'Nominal', 'Status Pembayaran', 'Metode', 'Diperiksa Oleh', 'Nama Berkas Bukti', 'Diunggah Pada', 'Diputuskan Pada', 'Catatan'], ';');
+            $safe = fn (string $value): string => preg_match('/^\s*[=+\-@]/u', $value) ? "'" . $value : $value;
+            foreach ($rows as $payment) {
+                fputcsv($out, [
+                    $safe((string) ($payment->reservation?->reservation_code ?? '—')),
+                    $safe((string) ($payment->reservation?->customer_name ?? '—')),
+                    $safe((string) ($payment->reservation?->outlet?->name ?? '—')),
+                    (string) $payment->amount,
+                    $safe(__('finance.pay_status_' . $payment->payment_status)),
+                    $safe((string) $payment->payment_method),
+                    $safe((string) ($payment->verifiedBy?->name ?? '—')),
+                    $safe($payment->proof_file_path ? basename($payment->proof_file_path) : '—'),
+                    $payment->proof_uploaded_at?->format('Y-m-d H:i:s') ?? '—',
+                    $payment->verified_at?->format('Y-m-d H:i:s') ?? '—',
+                    $safe((string) ($payment->rejection_reason ?? '—')),
+                ], ';');
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     public function reports(Request $request): View
     {
         $data = $this->buildReportData($request);
@@ -188,28 +245,34 @@ class FinancePaymentController extends Controller
 
     public function exportReports(Request $request): StreamedResponse
     {
+        $filters = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
+        ]);
         $data = $this->buildReportData($request);
         $rows = $this->scopePaymentOutlets(Payment::with(['reservation.outlet', 'verifiedBy']), $request, $data['outletId'])
-            ->where('created_at', '>=', $data['fromDate'])
-            ->orderByDesc('created_at')
+            ->whereBetween(DB::raw('DATE(COALESCE(verified_at, created_at))'), [$data['rangeStart']->toDateString(), $data['rangeEnd']->toDateString()])
+            ->orderByRaw('COALESCE(verified_at, created_at) DESC')
             ->get();
 
-        $filename = 'laporan-keuangan-rrms-' . now('Asia/Jakarta')->format('Ymd-His') . '.csv';
+        $filename = 'laporan-keuangan-rrms-' . $data['rangeStart']->format('Ymd') . '-' . $data['rangeEnd']->format('Ymd') . '.csv';
 
         return response()->streamDownload(function () use ($rows): void {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Kode Reservasi', 'Tamu', 'Outlet', 'Metode', 'Nominal', 'Status', 'Diverifikasi Oleh', 'Waktu Verifikasi']);
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Kode Reservasi', 'Tamu', 'Outlet', 'Metode', 'Nominal', 'Status', 'Diverifikasi Oleh', 'Waktu Verifikasi'], ';');
+            $safe = fn (string $value): string => preg_match('/^\s*[=+\-@]/u', $value) ? "'" . $value : $value;
             foreach ($rows as $row) {
                 fputcsv($out, [
-                    $row->reservation?->reservation_code ?? '-',
-                    $row->reservation?->customer_name ?? '-',
-                    $row->reservation?->outlet?->name ?? '-',
-                    $row->payment_method,
+                    $safe((string) ($row->reservation?->reservation_code ?? '-')),
+                    $safe((string) ($row->reservation?->customer_name ?? '-')),
+                    $safe((string) ($row->reservation?->outlet?->name ?? '-')),
+                    $safe((string) $row->payment_method),
                     (string) $row->amount,
-                    $row->payment_status,
-                    $row->verifiedBy?->name ?? '-',
-                    $row->verified_at?->format('Y-m-d H:i:s') ?? '-',
-                ]);
+                    $safe((string) $row->payment_status),
+                    $safe((string) ($row->verifiedBy?->name ?? '-')),
+                    $safe((string) (($row->verified_at ?? $row->created_at)?->format('Y-m-d H:i:s') ?? '-')),
+                ], ';');
             }
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
@@ -226,8 +289,9 @@ class FinancePaymentController extends Controller
     public function approve(Request $request, Payment $payment): RedirectResponse
     {
         $note = trim((string) $request->input('verification_note', ''));
+        $confirmedReservation = null;
 
-        DB::transaction(function () use ($request, $payment, $note): void {
+        DB::transaction(function () use ($request, $payment, $note, &$confirmedReservation): void {
             $locked = Payment::whereKey($payment->getKey())->lockForUpdate()->firstOrFail();
             if ($locked->payment_status !== 'pending_verification') {
                 throw ValidationException::withMessages(['payment' => 'Pembayaran ini sudah diproses sebelumnya.']);
@@ -243,20 +307,8 @@ class FinancePaymentController extends Controller
             if ($reservation->cancellationRequests()->where('status', 'pending')->exists()) {
                 throw ValidationException::withMessages(['payment' => 'Pembatalan sedang menunggu keputusan Manager.']);
             }
-            $table = $reservation->tables()->first();
-            if ($table) {
-                $lockedTable = Table::whereKey($table->tables_id)->lockForUpdate()->with('area')->first();
-                if (! $lockedTable || ! $this->availability->availableTables(
-                    $reservation->outlets_id,
-                    $lockedTable->areas_id,
-                    $reservation->reservation_date->toDateString(),
-                    $reservation->start_time,
-                    $reservation->end_time,
-                    (int) $reservation->guest_count,
-                    (int) $reservation->reservations_id,
-                )->contains('tables_id', (int) $lockedTable->tables_id)) {
-                    throw ValidationException::withMessages(['payment' => 'Meja ini sudah tidak tersedia pada jadwal tersebut. Hubungi pelanggan sebelum menyetujui pembayaran.']);
-                }
+            if (! $this->availability->areReservationTablesStillAvailable($reservation)) {
+                throw ValidationException::withMessages(['payment' => 'Meja atau kursi ini sudah tidak tersedia pada jadwal tersebut. Hubungi pelanggan sebelum menyetujui pembayaran.']);
             }
 
             $locked->update([
@@ -265,7 +317,8 @@ class FinancePaymentController extends Controller
                 'verified_at' => now(),
                 'rejection_reason' => null,
             ]);
-            $reservation->update(['reservation_status' => 'confirmed']);
+            $reservation->update(['reservation_status' => 'confirmed', 'payment_due_at' => null]);
+            $confirmedReservation = $reservation;
 
             $qrToken = $reservation->qrToken()->first();
             if ($qrToken) {
@@ -300,6 +353,11 @@ class FinancePaymentController extends Controller
             ]);
         });
 
+        // Email 3: dikirim setelah transaksi tersimpan.
+        if ($confirmedReservation) {
+            $this->notifier->confirmed($confirmedReservation->refresh());
+        }
+
         return $this->redirectAfterVerification(
             $request,
             'Pembayaran diterima (Paid), reservasi dikonfirmasi, dan dipindahkan ke Riwayat pembayaran.',
@@ -322,6 +380,8 @@ class FinancePaymentController extends Controller
                 'verified_at' => now(),
                 'rejection_reason' => $data['rejection_reason'],
             ]);
+            // Beri kesempatan unggah ulang selama batas pembayaran standar; lewat itu meja dilepas otomatis.
+            $reservation->update(['payment_due_at' => now()->addMinutes($this->settings->paymentWindowMinutes())]);
 
             AuditLog::create([
                 'users_id' => $request->user()?->users_id,
@@ -442,19 +502,32 @@ class FinancePaymentController extends Controller
     private function buildReportData(Request $request): array
     {
         $outletId = $this->resolveOutletId($request);
+        $validated = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
+        ]);
         $period = (string) $request->query('period', '7');
         $days = match ($period) {
             'today' => 0,
             '30' => 29,
             default => 6,
         };
-        $fromDate = now('Asia/Jakarta')->subDays($days)->startOfDay();
+        $today = now('Asia/Jakarta')->startOfDay();
+        $customFrom = $validated['from'] ?? ($validated['to'] ?? '');
+        $customTo = $validated['to'] ?? ($validated['from'] ?? '');
+        $rangeStart = $customFrom !== ''
+            ? Carbon::createFromFormat('Y-m-d', $customFrom, 'Asia/Jakarta')->startOfDay()
+            : $today->copy()->subDays($days);
+        $rangeEnd = $customTo !== ''
+            ? Carbon::createFromFormat('Y-m-d', $customTo, 'Asia/Jakarta')->endOfDay()
+            : $today->copy()->endOfDay();
+        $fromDate = $rangeStart;
 
         $baseOutlet = fn (): Builder => $this->scopePaymentOutlets(Payment::query(), $request, $outletId);
 
         $paidInPeriod = $baseOutlet()
             ->where('payment_status', 'paid')
-            ->whereRaw('COALESCE(verified_at, created_at) >= ?', [$fromDate])
+            ->whereBetween(DB::raw('DATE(COALESCE(verified_at, created_at))'), [$rangeStart->toDateString(), $rangeEnd->toDateString()])
             ->whereHas('reservation', fn (Builder $r) => $r->where('reservation_status', '<>', 'cancelled'));
 
         $verifiedRevenue = (float) (clone $paidInPeriod)->sum('amount');
@@ -463,10 +536,11 @@ class FinancePaymentController extends Controller
         $rejectedCount = $baseOutlet()->where('payment_status', 'rejected')->count();
 
         // 7-day bar chart
-        $chartFrom = now('Asia/Jakarta')->subDays(6)->startOfDay();
+        $chartFrom = $today->copy()->startOfWeek(Carbon::MONDAY);
+        $chartTo = $chartFrom->copy()->addDays(6)->endOfDay();
         $perDay = $baseOutlet()
             ->where('payment_status', 'paid')
-            ->whereRaw('COALESCE(verified_at, created_at) >= ?', [$chartFrom])
+            ->whereBetween(DB::raw('DATE(COALESCE(verified_at, created_at))'), [$chartFrom->toDateString(), $chartTo->toDateString()])
             ->whereHas('reservation', fn (Builder $r) => $r->where('reservation_status', '<>', 'cancelled'))
             ->selectRaw('DATE(COALESCE(verified_at, created_at)) as day, SUM(amount) as total')
             ->groupByRaw('DATE(COALESCE(verified_at, created_at))')
@@ -474,17 +548,20 @@ class FinancePaymentController extends Controller
 
         $bars = [];
         $maxBar = 1.0;
-        for ($i = 6; $i >= 0; $i--) {
-            $date = now('Asia/Jakarta')->subDays($i);
+        for ($i = 0; $i < 7; $i++) {
+            $date = $chartFrom->copy()->addDays($i);
             $val = (float) ($perDay[$date->toDateString()] ?? 0);
             if ($val > $maxBar) {
                 $maxBar = $val;
             }
             $bars[] = [
-                'day' => $date->copy()->locale('id')->translatedFormat('D'),
+                'iso_day' => $date->dayOfWeekIso,
+                'day' => $date->copy()->locale(app()->getLocale())->translatedFormat('D'),
+                'date' => $date->format('d/m'),
+                'full_date' => $date->toDateString(),
                 'value' => $val,
                 'short' => $this->rupiahShort($val, false),
-                'is_today' => $i === 0,
+                'is_today' => $date->isToday(),
             ];
         }
         foreach ($bars as &$bar) {
@@ -495,10 +572,10 @@ class FinancePaymentController extends Controller
         $outlets = $this->outletsFor($request, ['outlets_id', 'name', 'code']);
         $outletSummary = $outlets
             ->when($outletId !== null, fn ($c) => $c->where('outlets_id', $outletId))
-            ->map(function (Outlet $outlet) use ($fromDate): array {
+            ->map(function (Outlet $outlet) use ($rangeStart, $rangeEnd): array {
                 $q = Payment::query()
                     ->where('payment_status', 'paid')
-                    ->whereRaw('COALESCE(verified_at, created_at) >= ?', [$fromDate])
+                    ->whereBetween(DB::raw('DATE(COALESCE(verified_at, created_at))'), [$rangeStart->toDateString(), $rangeEnd->toDateString()])
                     ->whereHas('reservation', fn (Builder $r) => $r->where('outlets_id', $outlet->outlets_id)->where('reservation_status', '<>', 'cancelled'));
 
                 return [
@@ -522,6 +599,12 @@ class FinancePaymentController extends Controller
             'outletId' => $outletId,
             'period' => $period,
             'fromDate' => $fromDate,
+            'rangeStart' => $rangeStart,
+            'rangeEnd' => $rangeEnd,
+            'chartFrom' => $chartFrom,
+            'chartTo' => $chartTo,
+            'customFrom' => $validated['from'] ?? '',
+            'customTo' => $validated['to'] ?? '',
             'outlets' => $outlets,
             'verifiedRevenue' => $verifiedRevenue,
             'paidCount' => $paidCount,

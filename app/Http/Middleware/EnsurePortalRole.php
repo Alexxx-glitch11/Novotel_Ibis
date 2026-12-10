@@ -24,9 +24,9 @@ class EnsurePortalRole
         abort_unless($user && $user->is_active && $user->hasAnyRole($allowedRoles), 403);
         if (! $user->hasRole('admin') && ! app(\App\Services\OutletAccess::class)->outletIds($user)) {
             $landingRoutes = [
-                'finance.dashboard', 'finance.live-status', 'finance.logout',
-                'manager.dashboard', 'manager.live-status', 'manager.logout',
-                'cashier.dashboard', 'cashier.live-status', 'cashier.logout',
+                'finance.dashboard', 'finance.live-status', 'finance.logout', 'finance.profile.*',
+                'manager.dashboard', 'manager.live-status', 'manager.logout', 'manager.profile.*',
+                'cashier.dashboard', 'cashier.live-status', 'cashier.logout', 'cashier.profile.*',
             ];
             abort_unless($request->routeIs(...$landingRoutes), 403, 'Akun portal belum ditetapkan ke outlet.');
         }

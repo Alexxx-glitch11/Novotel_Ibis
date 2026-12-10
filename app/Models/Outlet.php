@@ -25,6 +25,7 @@ class Outlet extends Model
         'code',
         'address',
         'phone',
+        'image_path',
         'is_active',
     ];
 
@@ -86,5 +87,10 @@ class Outlet extends Model
     public function contents(): HasMany
     {
         return $this->hasMany(OutletContent::class, 'outlets_id', 'outlets_id');
+    }
+
+    public function getImageUrlAttribute(): ?string
+    {
+        return $this->image_path ? route('outlet.image', ['outlet' => $this->outlets_id]) : null;
     }
 }

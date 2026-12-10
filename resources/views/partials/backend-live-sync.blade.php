@@ -1,18 +1,10 @@
 @php
     $isEn = app()->getLocale() === 'en';
+    $idleMinutes = app(\App\Services\ReservationSettings::class)->idleTimeoutMinutes();
+    $loginIdleUrl = route('login', ['idle' => 1]);
 @endphp
 
 <style>
-    @keyframes livePulseRed {
-        0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, .6); }
-        70% { box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
-    }
-    @keyframes livePulseGreen {
-        0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .6); }
-        70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-    }
     .live-topbar-pill {
         display: inline-flex;
         align-items: center;
@@ -32,7 +24,6 @@
         height: 7px;
         border-radius: 999px;
         background: #10b981;
-        animation: livePulseGreen 2s infinite;
         flex-shrink: 0;
     }
     .live-nav-dot {
@@ -41,27 +32,9 @@
         height: 8px;
         border-radius: 999px;
         background: #ef4444;
-        animation: livePulseRed 1.8s infinite;
         flex-shrink: 0;
     }
     .live-nav-dot[hidden] { display: none !important; }
-    .live-nav-badge {
-        margin-left: auto;
-        min-width: 19px;
-        height: 19px;
-        padding: 0 6px;
-        border-radius: 999px;
-        background: #ef4444;
-        color: #fff;
-        font-size: 10.5px;
-        font-weight: 700;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        line-height: 1;
-        flex-shrink: 0;
-    }
-    .live-nav-badge[hidden] { display: none !important; }
     .live-sync-toast {
         position: fixed;
         right: 20px;
@@ -84,7 +57,7 @@
 
 <div id="live-sync-toast" class="live-sync-toast" hidden role="status" aria-live="polite">
     <span class="live-topbar-dot" aria-hidden="true"></span>
-    <span id="live-sync-toast-text">{{ $isEn ? 'New data received — updated automatically' : 'Data baru masuk — diperbarui otomatis' }}</span>
+    <span id="live-sync-toast-text">{{ $isEn ? 'New data in this section' : 'Ada data baru di bagian ini' }}</span>
 </div>
 
 <script>
@@ -142,25 +115,13 @@
 
         Object.entries(channels).forEach(([ch, info]) => {
             const sig = String(info?.signature ?? '');
-            const pendingCount = Number(info?.pending_count ?? 0);
 
             if (getSeen(ch) === null || ch === activeChannel) {
                 setSeen(ch, sig);
             }
 
-            const pendingBadge = document.querySelector(`[data-live-pending="${ch}"]`);
             const dotEl = document.querySelector(`[data-live-dot="${ch}"]`);
             const hasUnseenUpdate = sig !== '' && getSeen(ch) !== sig && ch !== activeChannel;
-
-            if (pendingBadge) {
-                if (pendingCount > 0) {
-                    pendingBadge.textContent = pendingCount > 99 ? '99+' : String(pendingCount);
-                    pendingBadge.hidden = false;
-                    if (dotEl) dotEl.hidden = true;
-                    return;
-                }
-                pendingBadge.hidden = true;
-            }
 
             if (dotEl) {
                 dotEl.hidden = !hasUnseenUpdate;
@@ -181,7 +142,7 @@
             }
         }
 
-        if (document.querySelector('#cashier-qr-modal:not([hidden])')) return false;
+        if (document.querySelector('#cashier-qr-modal[open]')) return false;
         if (document.querySelector('#finance-proof-modal.flex')) return false;
         if (document.querySelector('#ar-camera:not([hidden]), #mr-camera:not([hidden])')) return false;
         if (document.querySelector('#menu-form:not([hidden]), #category-form:not([hidden])')) return false;
@@ -218,6 +179,7 @@
 
             if (res.status === 401 || res.status === 403 || res.redirected && res.url.includes('/login')) {
                 stopped = true;
+                if (res.status === 401) window.location.href = @json($loginIdleUrl);
                 return;
             }
             if (!res.ok || window.location.pathname !== startPath) return;
@@ -238,9 +200,6 @@
                 setSeen(activeChannel, String(newChannels[activeChannel].signature ?? ''));
             }
             renderNavIndicators(newChannels);
-            showToast(document.documentElement.lang === 'en'
-                ? 'New data received — updated automatically'
-                : 'Data baru masuk — diperbarui otomatis');
             window.dispatchEvent(new CustomEvent('dinea:live-updated', { detail: { channels: newChannels } }));
         } catch {
             // Transient network glitch: wait for next poll cycle
@@ -261,6 +220,7 @@
 
             if (res.status === 401 || res.status === 403 || (res.redirected && res.url.includes('/login'))) {
                 stopped = true;
+                if (res.status === 401) window.location.href = @json($loginIdleUrl);
                 return;
             }
             if (!res.ok) return;
@@ -269,8 +229,19 @@
             if (!ct.includes('application/json')) return;
 
             const data = await res.json();
+            const previousChannels = latestChannels;
             latestChannels = data.channels || {};
+            const activeBefore = previousChannels[activeChannel];
+            const activeAfter = latestChannels[activeChannel];
+            const activeChannelChanged = Boolean(activeChannel && activeBefore && activeAfter
+                && String(activeBefore.signature ?? '') !== String(activeAfter.signature ?? ''));
             renderNavIndicators(latestChannels);
+
+            if (activeChannelChanged) {
+                showToast(document.documentElement.lang === 'en'
+                    ? 'New data in this section'
+                    : 'Ada data baru di bagian ini');
+            }
 
             const nextOverall = String(data.overall_signature || '');
             if (baselineOverall === null) {
@@ -319,5 +290,64 @@
 
     poll();
     window.setInterval(poll, 4500);
+
+    // --- Deteksi Tidak Aktif (Auto-Logout 15-30 menit) ---
+    const idleLimitMs = @json($idleMinutes * 60 * 1000);
+    const warnBeforeMs = 60 * 1000;
+    const activeKey = `dinea_last_active_${role}`;
+    let lastRecorded = Date.now();
+    let warned = false;
+    let loggingOut = false;
+
+    const recordActivity = () => {
+        const now = Date.now();
+        if (now - lastRecorded < 4000) return;
+        lastRecorded = now;
+        warned = false;
+        try { window.localStorage.setItem(activeKey, String(now)); } catch {}
+    };
+
+    try { window.localStorage.setItem(activeKey, String(lastRecorded)); } catch {}
+
+    ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach((ev) => {
+        window.addEventListener(ev, recordActivity, { passive: true });
+    });
+
+    const getLastActive = () => {
+        try {
+            const stored = Number(window.localStorage.getItem(activeKey) || 0);
+            return Math.max(lastRecorded, stored);
+        } catch {
+            return lastRecorded;
+        }
+    };
+
+    const triggerIdleLogout = () => {
+        if (loggingOut) return;
+        loggingOut = true;
+        stopped = true;
+        const logoutForm = document.querySelector('header form[action*="logout"]');
+        if (logoutForm) {
+            const u = new URL(logoutForm.action, window.location.origin);
+            u.searchParams.set('idle', '1');
+            logoutForm.action = u.toString();
+            logoutForm.submit();
+            return;
+        }
+        window.location.href = @json($loginIdleUrl);
+    };
+
+    window.setInterval(() => {
+        if (loggingOut) return;
+        const elapsed = Date.now() - getLastActive();
+        if (elapsed >= idleLimitMs) {
+            triggerIdleLogout();
+        } else if (!warned && idleLimitMs - elapsed <= warnBeforeMs) {
+            warned = true;
+            showToast(document.documentElement.lang === 'en'
+                ? 'Session will sign out in 1 minute due to inactivity.'
+                : 'Sesi akan keluar otomatis dalam 1 menit karena tidak ada aktivitas.');
+        }
+    }, 5000);
 })();
 </script>

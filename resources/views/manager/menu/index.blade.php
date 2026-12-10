@@ -1,6 +1,6 @@
 @extends('layouts.manager')
 
-@section('title', 'Menu & kategori outlet')
+@section('title', __('manager.menu_page_title'))
 
 @section('content')
 @php
@@ -10,14 +10,14 @@
     $oldMenuId = old('_form') === 'menu' ? old('menu_item_id') : null;
 @endphp
 
-<div class="flex flex-wrap items-end justify-between gap-4">
-    <div>
-        <h1 class="text-3xl font-bold tracking-tight text-[#252942]">Menu dan kategori outlet</h1>
-        <p class="mt-1 text-sm text-slate-500">Kelola nama, foto, kategori, harga, dan ketersediaan menu.</p>
+<div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div class="min-w-0 flex-1">
+        <h1 class="text-3xl font-bold tracking-tight text-[#252942]">{{ __('manager.menu_page_heading') }}</h1>
+        <p class="mt-1 text-sm text-slate-500">{{ __('manager.menu_page_sub') }}</p>
     </div>
-    <div class="flex flex-wrap gap-2">
-        <button type="button" id="open-category-form" class="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-[#24215f] hover:bg-slate-50">+ Tambah kategori</button>
-        <button type="button" id="open-menu-form" class="min-h-11 rounded-lg bg-[#24215f] px-5 text-sm font-semibold text-white transition hover:bg-[#191744]">+ Tambah menu</button>
+    <div class="flex shrink-0 flex-wrap gap-2">
+        <button type="button" id="open-category-form" class="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-[#24215f] hover:bg-slate-50">+ {{ __('manager.menu_add_category') }}</button>
+        <button type="button" id="open-menu-form" class="min-h-11 rounded-lg bg-[#24215f] px-5 text-sm font-semibold text-white transition hover:bg-[#191744]">+ {{ __('manager.menu_add_item') }}</button>
     </div>
 </div>
 
@@ -34,38 +34,42 @@
     <input type="hidden" name="_form" value="category">
     <input type="hidden" name="outlets_id" value="{{ $outlet->outlets_id }}">
     <div class="flex flex-wrap items-end gap-3">
-        <div class="min-w-56 flex-1"><label for="category-name" class="{{ $label }}">Nama kategori</label><input id="category-name" name="name" value="{{ old('_form') === 'category' ? old('name') : '' }}" maxlength="50" required placeholder="Contoh: Makanan" class="{{ $input }}"></div>
-        <button type="submit" class="min-h-11 rounded-lg bg-[#24215f] px-5 text-sm font-semibold text-white">Simpan kategori</button>
-        <button type="button" id="close-category-form" class="min-h-11 rounded-lg px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100">Batal</button>
+        <div class="min-w-56 flex-1"><label for="category-name" class="{{ $label }}">{{ __('manager.menu_category_name') }}</label><input id="category-name" name="name" value="{{ old('_form') === 'category' ? old('name') : '' }}" maxlength="50" required placeholder="{{ __('manager.menu_category_example') }}" class="{{ $input }}"></div>
+        <button type="submit" class="min-h-11 rounded-lg bg-[#24215f] px-5 text-sm font-semibold text-white">{{ __('manager.menu_save_category') }}</button>
+        <button type="button" id="close-category-form" class="min-h-11 rounded-lg px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100">{{ __('manager.menu_cancel') }}</button>
     </div>
 </form>
 
 <section class="mt-6 rounded-2xl bg-white p-5 ring-1 ring-slate-200 md:p-6">
     <div class="flex flex-wrap items-center justify-between gap-4">
-        <h2 class="text-lg font-bold text-[#252942]">Daftar menu</h2>
+        <h2 class="text-lg font-bold text-[#252942]">{{ __('manager.menu_list') }}</h2>
         <form method="GET" action="{{ route('manager.menu.index') }}" class="flex flex-wrap gap-2">
-            <select name="outlet" aria-label="Outlet" class="min-h-10 min-w-48 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm" onchange="this.form.submit()">
+            <select name="outlet" aria-label="{{ __('manager.menu_outlet') }}" class="min-h-10 min-w-48 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm" onchange="this.form.submit()">
                 @foreach ($outlets as $choice)<option value="{{ $choice->outlets_id }}" @selected($choice->outlets_id === $outlet->outlets_id)>{{ $choice->name }}</option>@endforeach
             </select>
             <input type="hidden" name="category" value="{{ $activeCategory ?: '' }}">
-            <div class="flex min-w-56 overflow-hidden rounded-lg border border-slate-200">
-                <input type="search" name="q" value="{{ request('q') }}" placeholder="Cari nama menu..." class="min-w-0 flex-1 bg-slate-50 px-3 text-sm outline-none">
-                <button type="submit" aria-label="Cari menu" class="px-3 text-slate-500 hover:bg-slate-100">⌕</button>
+            <div class="relative min-w-56 flex-1">
+                <svg class="pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+                </svg>
+                <input type="search" name="q" value="{{ request('q') }}" placeholder="{{ __('manager.menu_search_placeholder') }}"
+                       class="min-h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm outline-none focus:border-[#24215f] focus:bg-white">
             </div>
+            <button type="submit" class="min-h-10 rounded-lg bg-[#24215f] px-4 text-sm font-semibold text-white transition hover:bg-[#191744]">{{ __('manager.menu_search') }}</button>
         </form>
     </div>
 
     <nav aria-label="Filter kategori menu" class="mt-4 flex flex-wrap gap-2">
-        <a href="{{ route('manager.menu.index', ['outlet' => $outlet->outlets_id, 'q' => request('q')]) }}" class="rounded-lg border px-4 py-2 text-xs font-semibold {{ ! $activeCategory ? 'border-[#24215f] bg-[#24215f] text-white' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100' }}">Semua menu</a>
+        <a href="{{ route('manager.menu.index', ['outlet' => $outlet->outlets_id, 'q' => request('q')]) }}" class="rounded-lg border px-4 py-2 text-xs font-semibold {{ ! $activeCategory ? 'border-[#24215f] bg-[#24215f] text-white' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100' }}">{{ __('manager.menu_filter_all') }}</a>
         @foreach ($categories as $category)
             <a href="{{ route('manager.menu.index', ['outlet' => $outlet->outlets_id, 'category' => $category->menu_categories_id, 'q' => request('q')]) }}" class="rounded-lg border px-4 py-2 text-xs font-semibold {{ $activeCategory === $category->menu_categories_id ? 'border-[#24215f] bg-[#24215f] text-white' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100' }}">{{ $category->name }}</a>
         @endforeach
-        @if ($categories->isEmpty())<span class="self-center text-xs text-slate-400">Tambahkan kategori sebelum membuat menu pertama.</span>@endif
+        @if ($categories->isEmpty())<span class="self-center text-xs text-slate-400">{{ __('manager.menu_category_empty') }}</span>@endif
     </nav>
 
     <div class="mt-5 overflow-x-auto">
-        <table class="w-full min-w-[760px] text-left text-sm">
-            <thead><tr class="border-b border-slate-200 text-[10px] font-semibold uppercase tracking-wider text-slate-500"><th class="py-3 pr-4">Menu</th><th class="px-3 py-3">Kategori</th><th class="px-3 py-3">Harga</th><th class="px-3 py-3">Outlet</th><th class="px-3 py-3">Ketersediaan</th><th class="py-3 pl-3 text-right">Aksi</th></tr></thead>
+        <table class="w-full text-left text-sm">
+            <thead><tr class="border-b border-slate-200 text-[10px] font-semibold uppercase tracking-wider text-slate-500"><th class="py-3 pr-4">{{ __('manager.menu_col_name') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_category') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_price') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_outlet') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_availability') }}</th><th class="py-3 pl-3 text-right">{{ __('manager.menu_col_action') }}</th></tr></thead>
             <tbody class="divide-y divide-slate-100">
                 @forelse ($menuItems as $item)
                     @php $payload = ['menu_items_id' => $item->menu_items_id, 'menu_categories_id' => $item->menu_categories_id, 'name' => $item->name, 'description' => $item->description, 'price' => (float) $item->price, 'image_path' => $item->image_path, 'image_url' => $item->image_path ? asset($item->image_path) : null, 'is_available' => $item->is_available]; @endphp
@@ -77,24 +81,24 @@
                         <td class="px-3 py-3 text-slate-500">{{ $item->category?->name ?? '—' }}</td>
                         <td class="px-3 py-3 font-semibold text-slate-800">Rp{{ number_format((float) $item->price, 0, ',', '.') }}</td>
                         <td class="px-3 py-3 text-slate-500">{{ $outlet->name }}</td>
-                        <td class="px-3 py-3"><span class="text-xs font-semibold {{ $item->is_available ? 'text-emerald-700' : 'text-amber-700' }}">{{ $item->is_available ? 'Tersedia' : 'Tidak tersedia' }}</span></td>
-                        <td class="py-3 pl-3 text-right"><button type="button" class="js-edit-menu font-semibold text-[#24215f] hover:underline" data-item="{{ json_encode($payload, JSON_HEX_APOS | JSON_HEX_QUOT) }}">Edit</button></td>
+                        <td class="px-3 py-3"><span class="text-xs font-semibold {{ $item->is_available ? 'text-emerald-700' : 'text-amber-700' }}">{{ $item->is_available ? __('manager.menu_available') : __('manager.menu_unavailable') }}</span></td>
+                        <td class="py-3 pl-3 text-right"><button type="button" class="js-edit-menu font-semibold text-[#24215f] hover:underline" data-item="{{ json_encode($payload, JSON_HEX_APOS | JSON_HEX_QUOT) }}">{{ __('manager.menu_edit') }}</button></td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="py-12 text-center text-sm text-slate-400">Belum ada menu untuk filter ini.</td></tr>
+                    <tr><td colspan="6" class="py-12 text-center text-sm text-slate-400">{{ __('manager.menu_empty') }}</td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
 </section>
 
-<p class="mt-5 text-xs leading-5 text-slate-500">Reservasi yang sudah dibuat tetap menggunakan snapshot harga saat transaksi. Perubahan pada menu hanya berlaku untuk pesanan baru.</p>
+<p class="mt-5 text-xs leading-5 text-slate-500">{{ __('manager.menu_snapshot_note') }}</p>
 
 <div id="menu-modal" @if(old('_form') !== 'menu') hidden @endif class="fixed inset-0 z-[70] items-center justify-center overflow-y-auto bg-slate-950/50 p-4 {{ old('_form') === 'menu' ? 'flex' : 'hidden' }}" role="dialog" aria-modal="true" aria-labelledby="menu-modal-title">
     <div class="my-auto w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
         <div class="flex items-start justify-between border-b border-slate-100 px-5 py-4 md:px-7">
-            <div><h2 id="menu-modal-title" class="text-xl font-bold text-[#252942]">{{ $oldMenuId ? 'Ubah menu' : 'Tambah menu' }}</h2><p class="mt-1 text-xs text-slate-500">Lengkapi informasi menu outlet.</p></div>
-            <button type="button" id="close-menu-form" aria-label="Tutup" class="grid size-9 place-items-center rounded-full text-xl text-slate-500 hover:bg-slate-100">×</button>
+            <div><h2 id="menu-modal-title" class="text-xl font-bold text-[#252942]">{{ $oldMenuId ? __('manager.menu_edit_item') : __('manager.menu_add_item') }}</h2><p class="mt-1 text-xs text-slate-500">{{ __('manager.menu_item_details') }}</p></div>
+            <button type="button" id="close-menu-form" aria-label="{{ __('manager.menu_close') }}" class="grid size-9 place-items-center rounded-full text-xl text-slate-500 hover:bg-slate-100">×</button>
         </div>
         <form id="menu-form" method="POST" action="{{ $oldMenuId ? route('manager.menu.update', $oldMenuId) : route('manager.menu.store') }}" enctype="multipart/form-data" data-store-url="{{ route('manager.menu.store') }}" data-update-url="{{ route('manager.menu.update', ['menuItem' => '__ID__']) }}" class="p-5 md:p-7">
             @csrf
@@ -104,25 +108,25 @@
             <input type="hidden" name="outlets_id" value="{{ $outlet->outlets_id }}">
             <div class="grid gap-4 sm:grid-cols-2">
                 <div class="sm:col-span-2">
-                    <label for="menu-image" class="{{ $label }}">Foto menu <span class="font-normal text-slate-400">(JPG, PNG, WebP, maks. 5 MB)</span></label>
+                    <label for="menu-image" class="{{ $label }}">{{ __('manager.menu_photo') }} <span class="font-normal text-slate-400">(JPG, PNG, WebP, maks. 5 MB)</span></label>
                     <label for="menu-image" class="mt-1 flex cursor-pointer items-center gap-4 rounded-xl border border-dashed border-slate-300 p-3 hover:border-[#24215f]">
-                        <img id="menu-image-preview" src="" alt="Pratinjau foto menu" class="hidden size-20 rounded-lg object-cover ring-1 ring-slate-200">
+                        <img id="menu-image-preview" src="" alt="{{ __('manager.menu_image_preview') }}" class="hidden size-20 rounded-lg object-cover ring-1 ring-slate-200">
                         <span id="menu-image-placeholder" class="grid size-20 shrink-0 place-items-center rounded-lg bg-slate-100 text-2xl text-slate-400" aria-hidden="true">＋</span>
-                        <span><strong class="block text-sm text-slate-700">Pilih gambar menu</strong><span class="mt-1 block text-xs text-slate-400">Unggah foto agar tampil di daftar menu pelanggan.</span></span>
+                        <span><strong class="block text-sm text-slate-700">{{ __('manager.menu_choose_image') }}</strong><span class="mt-1 block text-xs text-slate-400">{{ __('manager.menu_image_help') }}</span></span>
                         <input id="menu-image" type="file" name="image" accept="image/png,image/jpeg,image/webp" class="sr-only">
                     </label>
                 </div>
-                <div><label for="menu-name" class="{{ $label }}">Nama menu</label><input id="menu-name" name="name" value="{{ old('_form') === 'menu' ? old('name') : '' }}" maxlength="100" required placeholder="Contoh: Nasi Goreng Kampung" class="{{ $input }}"></div>
-                <div><label for="menu-price" class="{{ $label }}">Harga (Rp)</label><input id="menu-price" name="price" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9.,]*" value="{{ old('_form') === 'menu' ? old('price') : '' }}" required placeholder="95000" aria-describedby="menu-price-help" class="{{ $input }}"><p id="menu-price-help" class="mt-1 text-[11px] text-slate-400">Masukkan nominal Rupiah, misalnya 958600.</p></div>
-                <div class="sm:col-span-2"><label for="menu-category" class="{{ $label }}">Kategori</label><select id="menu-category" name="menu_categories_id" required class="{{ $input }}"><option value="">Pilih kategori</option>@foreach($categories as $category)<option value="{{ $category->menu_categories_id }}" @selected((string) old('menu_categories_id', '') === (string) $category->menu_categories_id)>{{ $category->name }}</option>@endforeach</select>
-                    @if ($categories->isEmpty())<p class="mt-1 text-xs text-amber-700">Tambahkan kategori terlebih dahulu dengan tombol “Tambah kategori”.</p>@endif
+                <div><label for="menu-name" class="{{ $label }}">{{ __('manager.menu_name') }}</label><input id="menu-name" name="name" value="{{ old('_form') === 'menu' ? old('name') : '' }}" maxlength="100" required placeholder="{{ __('manager.menu_name_example') }}" class="{{ $input }}"></div>
+                <div><label for="menu-price" class="{{ $label }}">{{ __('manager.menu_price') }}</label><input id="menu-price" name="price" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9.,]*" value="{{ old('_form') === 'menu' ? old('price') : '' }}" required placeholder="95000" aria-describedby="menu-price-help" class="{{ $input }}"><p id="menu-price-help" class="mt-1 text-[11px] text-slate-400">{{ __('manager.menu_price_help') }}</p></div>
+                <div class="sm:col-span-2"><label for="menu-category" class="{{ $label }}">{{ __('manager.menu_col_category') }}</label><select id="menu-category" name="menu_categories_id" required class="{{ $input }}"><option value="">{{ __('manager.menu_choose_category') }}</option>@foreach($categories as $category)<option value="{{ $category->menu_categories_id }}" @selected((string) old('menu_categories_id', '') === (string) $category->menu_categories_id)>{{ $category->name }}</option>@endforeach</select>
+                    @if ($categories->isEmpty())<p class="mt-1 text-xs text-amber-700">{{ __('manager.menu_category_first') }}</p>@endif
                 </div>
-                <div class="sm:col-span-2"><label for="menu-description" class="{{ $label }}">Deskripsi</label><textarea id="menu-description" name="description" rows="3" maxlength="5000" placeholder="Jelaskan bahan atau cita rasa menu ini..." class="{{ $input }}">{{ old('_form') === 'menu' ? old('description') : '' }}</textarea></div>
-                <label class="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700"><input id="menu-available" type="checkbox" name="is_available" value="1" @checked(old('_form') === 'menu' ? old('is_available') : true) class="size-4 accent-[#24215f]">Menu tersedia untuk dipesan pelanggan</label>
+                <div class="sm:col-span-2"><label for="menu-description" class="{{ $label }}">{{ __('manager.menu_description') }}</label><textarea id="menu-description" name="description" rows="3" maxlength="5000" placeholder="{{ __('manager.menu_description_help') }}" class="{{ $input }}">{{ old('_form') === 'menu' ? old('description') : '' }}</textarea></div>
+                <label class="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700"><input id="menu-available" type="checkbox" name="is_available" value="1" @checked(old('_form') === 'menu' ? old('is_available') : true) class="size-4 accent-[#24215f]">{{ __('manager.menu_customer_available') }}</label>
             </div>
             <div class="mt-6 flex flex-col-reverse justify-end gap-2 sm:flex-row">
-                <button type="button" id="cancel-menu-form" class="min-h-11 rounded-lg px-5 text-sm font-semibold text-slate-600 hover:bg-slate-100">Batal</button>
-                <button id="submit-menu-form" type="submit" @disabled($categories->isEmpty()) class="min-h-11 rounded-lg bg-[#24215f] px-5 text-sm font-semibold text-white hover:bg-[#191744] disabled:cursor-not-allowed disabled:bg-slate-300">{{ $oldMenuId ? 'Simpan perubahan' : 'Simpan menu' }}</button>
+                <button type="button" id="cancel-menu-form" class="min-h-11 rounded-lg px-5 text-sm font-semibold text-slate-600 hover:bg-slate-100">{{ __('manager.menu_cancel') }}</button>
+                <button id="submit-menu-form" type="submit" @disabled($categories->isEmpty()) class="min-h-11 rounded-lg bg-[#24215f] px-5 text-sm font-semibold text-white hover:bg-[#191744] disabled:cursor-not-allowed disabled:bg-slate-300">{{ $oldMenuId ? __('manager.menu_save_changes') : __('manager.menu_add_item') }}</button>
             </div>
         </form>
     </div>
@@ -154,8 +158,8 @@
         form.action = form.dataset.storeUrl;
         method.disabled = true;
         document.getElementById('menu-item-id').value = '';
-        document.getElementById('menu-modal-title').textContent = 'Tambah menu';
-        document.getElementById('submit-menu-form').textContent = 'Simpan menu';
+        document.getElementById('menu-modal-title').textContent = @json(__('manager.menu_add_item'));
+        document.getElementById('submit-menu-form').textContent = @json(__('manager.menu_add_item'));
         preview.removeAttribute('src');
         preview.classList.add('hidden');
         placeholder.classList.remove('hidden');
@@ -166,8 +170,8 @@
             form.action = form.dataset.updateUrl.replace('__ID__', item.menu_items_id);
             method.disabled = false;
             document.getElementById('menu-item-id').value = item.menu_items_id;
-            document.getElementById('menu-modal-title').textContent = 'Ubah menu';
-            document.getElementById('submit-menu-form').textContent = 'Simpan perubahan';
+            document.getElementById('menu-modal-title').textContent = @json(__('manager.menu_edit_item'));
+            document.getElementById('submit-menu-form').textContent = @json(__('manager.menu_save_changes'));
             form.elements.name.value = item.name;
             form.elements.description.value = item.description || '';
         form.elements.price.value = Math.round(Number(item.price));

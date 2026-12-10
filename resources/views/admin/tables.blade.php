@@ -1,21 +1,679 @@
-@extends('layouts.admin')
-@section('title', 'Meja dan denah')
+﻿@extends('layouts.admin')
+@section('title', __('admin.tables_title'))
 @section('content')
-<header class="admin-page-header"><h1>Meja dan denah outlet</h1><p>Kelola kode, kapasitas, area, dan status meja. Posisi denah diperbarui melalui data master, bukan drag-and-drop.</p></header>
-<form class="admin-toolbar" method="get" action="{{ route('admin.tables.index') }}"><label class="sr-only" for="table-outlet">Outlet</label><select id="table-outlet" name="outlet" onchange="this.form.submit()">@foreach ($outlets as $choice)<option value="{{ $choice->outlets_id }}" @selected($outlet?->outlets_id === $choice->outlets_id)>{{ $choice->name }}</option>@endforeach</select><label class="sr-only" for="table-area">Area</label><select id="table-area" name="area" onchange="this.form.submit()">@foreach ($areas as $choice)<option value="{{ $choice->areas_id }}" @selected($area?->areas_id === $choice->areas_id)>{{ $choice->name }}</option>@endforeach</select><button class="admin-button admin-primary" type="button" data-toggle="table-form" @disabled(!$area)>+ Tambah meja</button></form>
-@if ($area)
-<div class="admin-split admin-table-layout">
-    <section class="admin-card admin-panel"><h2>Denah area {{ $area->name }}</h2><p class="admin-panel-sub">Pratinjau susunan meja yang dikelola.</p><div class="admin-floorplan"><div class="admin-window">JENDELA</div>@foreach ($tables as $table)<a class="admin-table-tile {{ $table->is_active ? '' : 'is-disabled' }} {{ request('edit') == $table->tables_id ? 'is-selected' : '' }}" href="{{ route('admin.tables.index', ['outlet' => $outlet->outlets_id, 'area' => $area->areas_id, 'edit' => $table->tables_id]) }}" style="left:{{ $table->position_x }}%;top:{{ $table->position_y }}%" title="Meja {{ $table->table_code }}, kapasitas {{ $table->capacity }}">{{ $table->table_code }}</a>@endforeach</div><p class="admin-help">Pilih tile meja untuk mengubah data master. Perbarui posisi menggunakan koordinat X/Y.</p></section>
-    <section class="admin-card admin-panel"><h2>Data meja</h2><p class="admin-panel-sub">Kapasitas dan ketersediaan per area.</p>
-        @if ($editing = $tables->firstWhere('tables_id', (int) request('edit')))<form id="table-form" class="admin-form-box" method="post" action="{{ route('admin.tables.update', $editing) }}">@csrf @method('PUT')
-        @else<form id="table-form" class="admin-form-box" method="post" action="{{ route('admin.tables.store') }}" @if(!$errors->any()) hidden @endif>@csrf @endif
-            <input type="hidden" name="outlets_id" value="{{ $outlet->outlets_id }}">
-            <div class="admin-form-grid"><label>Kode meja<input name="table_code" maxlength="20" required value="{{ old('table_code', $editing->table_code ?? '') }}"></label><label>Area<select name="areas_id" required>@foreach ($areas as $choice)<option value="{{ $choice->areas_id }}" @selected(old('areas_id', $editing->areas_id ?? $area->areas_id) == $choice->areas_id)>{{ $choice->name }}</option>@endforeach</select></label><label>Kapasitas<input type="number" name="capacity" min="1" max="50" required value="{{ old('capacity', $editing->capacity ?? 2) }}"></label><label>Kapasitas minimum<input type="number" name="min_capacity" min="1" max="50" required value="{{ old('min_capacity', $editing->min_capacity ?? 1) }}"></label><label>Posisi X (%)<input type="number" name="position_x" min="0" max="100" step="0.5" required value="{{ old('position_x', $editing->position_x ?? 50) }}"></label><label>Posisi Y (%)<input type="number" name="position_y" min="0" max="100" step="0.5" required value="{{ old('position_y', $editing->position_y ?? 50) }}"></label></div>
-            <label class="admin-checkbox"><input type="checkbox" name="is_active" value="1" @checked(old('is_active', $editing->is_active ?? true))> Meja aktif</label><div class="admin-form-actions"><button class="admin-button admin-primary">{{ isset($editing) && $editing ? 'Simpan perubahan' : 'Simpan meja' }}</button>@if(isset($editing) && $editing)<a class="admin-button" href="{{ route('admin.tables.index', ['outlet' => $outlet->outlets_id, 'area' => $area->areas_id]) }}">Batal</a>@else<button class="admin-button" type="button" data-toggle="table-form">Batal</button>@endif</div>
-        </form>
-        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>KODE</th><th>KAPASITAS</th><th>AREA</th><th>STATUS</th><th></th></tr></thead><tbody>@forelse ($tables as $table)<tr><td><strong>{{ $table->table_code }}</strong></td><td>{{ $table->capacity }}</td><td>{{ $table->area->name }}</td><td><span class="admin-badge {{ $table->is_active ? 'is-active' : 'is-inactive' }}">{{ $table->is_active ? 'Aktif' : 'Nonaktif' }}</span></td><td><a class="admin-text-link" href="{{ route('admin.tables.index', ['outlet' => $outlet->outlets_id, 'area' => $area->areas_id, 'edit' => $table->tables_id]) }}">Edit</a></td></tr>@empty<tr><td colspan="5" class="admin-empty">Belum ada meja di area ini.</td></tr>@endforelse</tbody></table></div>
-    </section>
+@php
+    $inputCls = 'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1f1d5c] focus:ring-2 focus:ring-[#1f1d5c]/20 focus:outline-none';
+    $labelCls = 'block text-xs font-semibold text-slate-600';
+@endphp
+
+<div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <header class="admin-page-header min-w-0 flex-1" style="margin-bottom:0;">
+        <h1>{{ __('admin.tables_title') }}</h1>
+        <p>Kelola kode meja, rentang kursi, kapasitas, dan denah referensi per area seperti pada portal Manager.</p>
+    </header>
+    @if ($area || $selectedEvent)
+        <button type="button" id="btn-add-table" class="admin-button admin-primary shrink-0">+ Tambah meja</button>
+    @endif
 </div>
-@else<div class="admin-card admin-empty-state">Outlet ini belum memiliki area. Tambahkan area pada halaman Outlet &amp; area.</div>@endif
-<p class="admin-footnote">Status meja dikelola Admin; ketersediaan jadwal diperiksa sistem reservasi. Meja dengan riwayat tidak dapat diubah struktur/kode/kapasitasnya.</p>
+
+@php
+    $totalTablesCount = $tables->count();
+    $activeTablesCount = $tables->where('is_active', true)->count();
+    $totalSeatsCount = (int) $tables->sum('capacity');
+@endphp
+
+{{-- Filter Outlet, Tab Area & Ringkasan Kapasitas --}}
+<section class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+    <div class="flex flex-wrap items-center gap-2.5">
+        <form method="GET" action="{{ route('admin.tables.index') }}" class="flex flex-wrap items-center gap-2">
+            <select name="outlet" aria-label="Outlet" onchange="this.form.area.disabled = true; this.form.submit()"
+                    class="cursor-pointer rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-semibold text-slate-800 transition hover:border-slate-300 hover:bg-white focus:border-[#1f1d5c] focus:bg-white focus:ring-2 focus:ring-[#1f1d5c]/15 focus:outline-none">
+                @foreach ($outlets as $o)
+                    <option value="{{ $o->outlets_id }}" @selected($outlet && $o->outlets_id === $outlet->outlets_id)>
+                        {{ $o->name }}{{ $o->is_active ? '' : ' (Nonaktif)' }}
+                    </option>
+                @endforeach
+            </select>
+            <select name="area" aria-label="Area" onchange="this.form.submit()"
+                    class="{{ $inputCls }} !mt-0 !w-auto min-w-36 sr-only">
+                @foreach ($areas as $a)
+                    <option value="{{ $a->areas_id }}" @selected($area && $a->areas_id === $area->areas_id)>{{ $a->name }}</option>
+                @endforeach
+            </select>
+        </form>
+
+        @if (($areas->isNotEmpty() || $events->isNotEmpty()) && $outlet)
+            <div class="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1" role="tablist" aria-label="Area">
+                @foreach ($areas as $a)
+                    @php $isCurrentArea = ! $selectedEvent && $area && $a->areas_id === $area->areas_id; @endphp
+                    <a href="{{ route('admin.tables.index', ['outlet' => $outlet->outlets_id, 'area' => $a->areas_id]) }}"
+                       class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition {{ $isCurrentArea ? 'bg-white text-[#1f1d5c] shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
+                        @if ($a->isFreeSmoking())
+                            <span class="size-2 rounded-full bg-emerald-500" title="Free Smoking"></span>
+                        @elseif ($a->isSmokingArea())
+                            <span class="size-2 rounded-full bg-red-500" title="Smoking Area"></span>
+                        @endif
+                        <span>{{ $a->name }}</span>
+                    </a>
+                @endforeach
+                @foreach ($events as $ev)
+                    @php $isCurrentEvent = $selectedEvent && $selectedEvent->outlet_contents_id === $ev->outlet_contents_id; @endphp
+                    <a href="{{ route('admin.tables.index', ['outlet' => $outlet->outlets_id, 'event' => $ev->outlet_contents_id]) }}"
+                       class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition {{ $isCurrentEvent ? 'bg-[#1f1d5c] text-white shadow-xs' : 'text-violet-700 hover:bg-violet-50' }}">
+                        <span>🎭 {{ \Illuminate\Support\Str::limit($ev->title, 26) }}</span>
+                    </a>
+                @endforeach
+            </div>
+        @endif
+    </div>
+
+    @if ($area || $selectedEvent)
+        <div class="flex flex-wrap items-center gap-2 text-xs font-medium tabular-nums">
+            <span class="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700">{{ $totalTablesCount }} meja</span>
+            <span class="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-700">{{ $activeTablesCount }} aktif</span>
+            <span class="rounded-lg bg-indigo-50 px-2.5 py-1 text-[#1f1d5c]">{{ $totalSeatsCount }} kursi</span>
+        </div>
+    @endif
+</section>
+
+@if (! $area && ! $selectedEvent)
+    <div class="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-[#6e7a8f]">
+        Outlet ini belum memiliki area. Tambahkan area pada halaman <a href="{{ route('admin.outlets.index') }}" class="admin-text-link">Outlet &amp; area</a>.
+    </div>
+@else
+    @php
+        $activeFloorPlanUrl = $selectedEvent ? $selectedEvent->custom_floor_plan_url : $area?->floor_plan_url;
+        $activeFloorPlanPath = $selectedEvent ? $selectedEvent->custom_floor_plan_path : $area?->floor_plan_path;
+        $floorPlanStoreUrl = $selectedEvent ? route('admin.tables.event-floorplan.store', $selectedEvent) : route('admin.floorplan.store', $area);
+        $floorPlanDestroyUrl = $selectedEvent ? route('admin.tables.event-floorplan.destroy', $selectedEvent) : route('admin.floorplan.destroy', $area);
+        $activeContextLabel = $selectedEvent ? $selectedEvent->title : $area->name;
+    @endphp
+    <div class="grid items-stretch gap-5 lg:grid-cols-12">
+
+        {{-- ===== DENAH & KURSI TERBATAS (BOUNDED SPLIT-VIEW) ===== --}}
+        <section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6">
+            @php
+                $sortedTables = $tables->sortBy('table_code', SORT_NATURAL | SORT_FLAG_CASE);
+                $groupedRows = $sortedTables->groupBy(fn ($t) => \App\Models\Table::rowGroupLabel((string) $t->table_code));
+            @endphp
+
+            <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 class="text-base font-bold text-[#14123f]">
+                            {{ $selectedEvent ? 'Denah event ' . $selectedEvent->title : 'Denah area ' . $area->name }}
+                        </h2>
+                        @if ($area)
+                            @include('partials.area-smoking-badge', ['area' => $area, 'showUnset' => true])
+                        @else
+                            <span class="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-semibold text-violet-800">Khusus Event</span>
+                        @endif
+                    </div>
+                    <p class="mt-0.5 text-xs text-[#6e7a8f]">Klik kursi/meja pada denah untuk membuka editor.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600">
+                        <span class="size-2 rounded-full bg-[#1f1d5c]"></span> Aktif
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 rounded-md border border-dashed border-slate-300 bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-500">
+                        <span class="size-2 rounded-full bg-slate-400"></span> Nonaktif
+                    </span>
+                    @if ($activeFloorPlanUrl)
+                        <button type="button" onclick="var m = document.getElementById('admin-floorplan-modal'); m.classList.remove('hidden'); m.classList.add('flex');"
+                                class="inline-flex items-center gap-1 rounded-lg bg-[#e8edff] px-2.5 py-1 text-[11px] font-semibold text-[#1f1d5c] transition hover:bg-[#dce3ff]">
+                            Lihat Denah
+                        </button>
+                    @endif
+                </div>
+            </div>
+
+            @if ($area)
+                {{-- Kontrol Penandaan Zona Ruangan (Free Smoking / Smoking Area) --}}
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/80 px-3 py-2">
+                    @include('partials.area-smoking-control', ['area' => $area, 'actionUrl' => route('admin.areas.smoking', $area)])
+                </div>
+            @elseif ($selectedEvent)
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-200/80 bg-violet-50/60 px-3 py-2 text-xs text-violet-900">
+                    <span>Menampilkan meja &amp; kursi untuk event <strong>{{ $selectedEvent->title }}</strong>.</span>
+                    <a href="{{ route('admin.content.index', ['selected' => $selectedEvent->outlet_contents_id]) }}" class="font-semibold text-[#1f1d5c] hover:underline">Pengaturan Event →</a>
+                </div>
+            @endif
+
+            {{-- Legend visibilitas --}}
+            <div class="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-medium">
+                <span class="inline-flex items-center gap-1 rounded-full border border-[#1f1d5c]/30 bg-white px-2 py-0.5 text-[#1f1d5c]">
+                    <span class="size-1.5 rounded-full bg-[#1f1d5c]/60"></span> Publik
+                </span>
+                <span class="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-sky-800">
+                    <span class="size-1.5 rounded-full bg-sky-400"></span> Khusus Event
+                </span>
+                <span class="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-violet-800">
+                    <span class="size-1.5 rounded-full bg-violet-400"></span> Kursi
+                </span>
+                <span class="ml-auto inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 bg-slate-100 px-2 py-0.5 text-slate-400">
+                    <span class="size-1.5 rounded-full bg-slate-300"></span> Nonaktif
+                </span>
+            </div>
+
+            {{-- Grid Meja — gaya customer table picker --}}
+            <div id="denah-canvas" class="mt-2.5 max-h-[400px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                @if ($sortedTables->isEmpty())
+                    <p class="py-10 text-center text-xs text-slate-400">Belum ada meja pada area ini.</p>
+                @else
+                    <div class="space-y-2.5">
+                        @foreach ($groupedRows as $rowLabel => $rowTables)
+                            <div class="flex items-start gap-2.5">
+                                <span class="mt-1 grid size-7 shrink-0 place-items-center rounded-md bg-slate-200/80 text-[11px] font-bold text-slate-700">{{ $rowLabel }}</span>
+                                <div class="grid flex-1 grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-7">
+                                    @foreach ($rowTables as $t)
+                                        @php
+                                            if ($t->is_active) {
+                                                if ($t->isSeatUnit()) {
+                                                    $cardCls = 'border-violet-300 bg-violet-50 text-violet-900 hover:border-violet-500 hover:bg-violet-100';
+                                                    $dotCls  = 'bg-violet-400';
+                                                } elseif ($t->visibility === \App\Models\Table::VISIBILITY_EVENT_ONLY) {
+                                                    $cardCls = 'border-sky-300 bg-sky-50 text-sky-900 hover:border-sky-500 hover:bg-sky-100';
+                                                    $dotCls  = 'bg-sky-400';
+                                                } else {
+                                                    $cardCls = 'border-[#1f1d5c]/30 bg-white text-[#1f1d5c] hover:border-[#1f1d5c] hover:bg-[#eef2ff]';
+                                                    $dotCls  = 'bg-[#1f1d5c]/50';
+                                                }
+                                            } else {
+                                                $cardCls = 'border-dashed border-slate-300 bg-slate-100 text-slate-400 cursor-default';
+                                                $dotCls  = 'bg-slate-300';
+                                            }
+                                        @endphp
+                                        <button type="button"
+                                                data-marker="{{ $t->tables_id }}"
+                                                data-code="{{ $t->table_code }}"
+                                                data-active="{{ $t->is_active ? '1' : '0' }}"
+                                                title="Ubah meja {{ $t->table_code }}"
+                                                class="group relative flex h-11 flex-col items-center justify-center rounded-lg border shadow-2xs transition {{ $cardCls }}">
+                                            <span data-code-label class="text-xs font-bold leading-none">{{ $t->table_code }}</span>
+                                            <span class="mt-0.5 text-[10px] font-medium opacity-75 tabular-nums">
+                                                {{ $t->capacity }} {{ $t->isSeatUnit() ? 'krs' : 'org' }}
+                                            </span>
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+
+            {{-- Upload & Pratinjau Denah Referensi Ringkas --}}
+            <div class="mt-4 border-t border-slate-100 pt-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-xs font-bold text-[#14123f]">{{ $selectedEvent ? 'Gambar denah khusus event' : __('admin.floorplan_reference') }}</h3>
+                    @if ($activeFloorPlanPath)
+                        <form method="POST" action="{{ $floorPlanDestroyUrl }}"
+                              data-confirm="Hapus gambar denah {{ $activeContextLabel }}?">
+                            @csrf @method('DELETE')
+                            <button type="submit" class="text-xs font-semibold text-red-600 hover:underline">{{ __('admin.delete_floorplan') }}</button>
+                        </form>
+                    @endif
+                </div>
+
+                <div class="mt-2.5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                    @if ($activeFloorPlanUrl)
+                        <div class="shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-1">
+                            <img src="{{ $activeFloorPlanUrl }}" alt="Denah {{ $activeContextLabel }}" class="h-20 w-32 rounded object-cover">
+                        </div>
+                    @endif
+                    <div class="min-w-0 flex-1">
+                        @if (! $activeFloorPlanUrl)
+                            <p class="mb-2 text-xs text-slate-400">Belum ada gambar denah untuk {{ $activeContextLabel }}.</p>
+                        @endif
+                        <form method="POST" action="{{ $floorPlanStoreUrl }}" enctype="multipart/form-data"
+                              class="flex flex-col gap-2">
+                            @csrf
+                            <input type="file" name="floor_plan" accept="image/png,image/jpeg,image/webp" required
+                                   class="w-full min-w-0 text-xs file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold hover:file:bg-slate-200">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-[11px] text-slate-500">Panduan letak nomor meja/kursi untuk pelanggan (mis. A12).</p>
+                                <button type="submit" class="admin-button admin-primary shrink-0" style="min-height:32px;padding:6px 12px;font-size:12px;">
+                                    {{ $activeFloorPlanPath ? 'Ganti denah' : 'Unggah denah' }}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        {{-- ===== DATA MEJA (TERBATAS + PENCARIAN INSTAN + HEADER STICKY) ===== --}}
+        <section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-base font-bold text-[#14123f]">{{ __('admin.table_data') }}</h2>
+                    <p class="mt-0.5 text-xs text-[#6e7a8f]">Kapasitas, area, dan status ketersediaan meja di outlet ini.</p>
+                </div>
+                <span id="admin-table-visible-count" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 tabular-nums">{{ $totalTablesCount }} meja</span>
+            </div>
+
+            {{-- Panel Tambah / Ubah Meja --}}
+            <div id="table-panel" hidden class="mt-3.5 rounded-xl border border-[#dfe5fb] bg-[#f8f9ff] p-4">
+                <h3 id="panel-title" class="text-sm font-bold text-[#21265d]"></h3>
+
+                <form id="table-form" method="POST" action="{{ route('admin.tables.store') }}"
+                      data-store-url="{{ route('admin.tables.store') }}"
+                      data-update-url="{{ route('admin.tables.update', ['table' => '__ID__']) }}">
+                    @csrf
+                    <input type="hidden" name="_method" value="PUT" id="f-method" disabled>
+                    <input type="hidden" name="outlets_id" value="{{ $outlet->outlets_id }}">
+                    @if ($selectedEvent)
+                        <input type="hidden" name="return_event" value="{{ $selectedEvent->outlet_contents_id }}">
+                    @endif
+
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label for="f-code" class="{{ $labelCls }}">Kode meja / rentang</label>
+                            <input id="f-code" name="table_code" maxlength="255" required placeholder="Mis: A1-20, B1-20 atau 1A-20, 1B-20" class="{{ $inputCls }}">
+                        </div>
+                        <div>
+                            <label for="f-area" class="{{ $labelCls }}">Area</label>
+                            <select id="f-area" name="areas_id" data-current="{{ $area?->areas_id ?? '' }}" class="{{ $inputCls }}">
+                                <option value="">— Tanpa area reguler —</option>
+                                @foreach ($areas as $a)
+                                    <option value="{{ $a->areas_id }}">{{ $a->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        {{-- Hidden selects (nilai dikirim ke server) --}}
+                        <select id="f-visibility" name="visibility" data-default="{{ $selectedEvent ? 'event_only' : 'public' }}" class="sr-only" aria-hidden="true" tabindex="-1">
+                            <option value="public">Publik</option>
+                            <option value="event_only">Khusus Event</option>
+                            <option value="both">Keduanya</option>
+                        </select>
+                        <select id="f-unit" name="booking_unit" class="sr-only" aria-hidden="true" tabindex="-1">
+                            <option value="table">Meja</option>
+                            <option value="seat">Kursi</option>
+                        </select>
+
+                        {{-- Pill toggle: Tipe Unit --}}
+                        <div class="sm:col-span-2">
+                            <span class="mb-1.5 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Tipe Unit</span>
+                            <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5">
+                                <button type="button" data-unit-btn="table"
+                                        class="pill-unit rounded-md px-4 py-1.5 text-xs font-medium transition-all bg-white text-slate-800 shadow-sm">
+                                    🪑 Meja
+                                </button>
+                                <button type="button" data-unit-btn="seat"
+                                        class="pill-unit rounded-md px-4 py-1.5 text-xs font-medium transition-all text-slate-500">
+                                    💺 Kursi
+                                </button>
+                            </div>
+                            <p id="f-unit-hint" class="mt-1.5 hidden text-[11px] text-violet-700 font-medium">⚠ Kursi otomatis menjadi Khusus Event.</p>
+                        </div>
+
+                        {{-- Pill toggle: Peruntukan --}}
+                        <div class="sm:col-span-2">
+                            <span class="mb-1.5 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Peruntukan</span>
+                            <div id="vis-pill-group" class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5">
+                                <button type="button" data-vis-btn="public"
+                                        class="pill-vis rounded-md px-4 py-1.5 text-xs font-medium transition-all bg-white text-slate-800 shadow-sm">
+                                    🌐 Publik
+                                </button>
+                                <button type="button" data-vis-btn="event_only"
+                                        class="pill-vis rounded-md px-4 py-1.5 text-xs font-medium transition-all text-slate-500">
+                                    🎪 Khusus Event
+                                </button>
+                                <button type="button" data-vis-btn="both"
+                                        class="pill-vis rounded-md px-4 py-1.5 text-xs font-medium transition-all text-slate-500">
+                                    ✨ Keduanya
+                                </button>
+                            </div>
+                        </div>
+
+                        {{-- Event dropdown (muncul jika bukan Publik) --}}
+                        <div id="f-event-wrap" class="sm:col-span-2 hidden">
+                            <label for="f-event" class="{{ $labelCls }}">Event Terkait</label>
+                            <select id="f-event" name="outlet_contents_id" data-default="{{ $selectedEvent?->outlet_contents_id ?? '' }}" class="{{ $inputCls }}">
+                                <option value="">— Pilih Event —</option>
+                                @foreach ($events as $ev)
+                                    <option value="{{ $ev->outlet_contents_id }}">{{ $ev->title }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label for="f-cap" class="{{ $labelCls }}">Kapasitas</label>
+                            <input id="f-cap" type="number" name="capacity" min="1" max="100" required class="{{ $inputCls }}">
+                        </div>
+                        <div>
+                            <label for="f-min" class="{{ $labelCls }}">Kapasitas minimum</label>
+                            <input id="f-min" type="number" name="min_capacity" min="1" max="100" required class="{{ $inputCls }}">
+                        </div>
+                    </div>
+                    <input id="f-x" type="hidden" name="position_x" value="50">
+                    <input id="f-y" type="hidden" name="position_y" value="50">
+                    <p id="f-code-hint" class="mt-2 text-xs text-slate-500">
+                        Bisa isi banyak rentang sekaligus: <strong>A1-20, B1-20, C1-20</strong> (atau singkat <strong>A-C:1-20</strong>) maupun kebalikannya <strong>1A-20, 1B-20, 1C-20</strong> (atau <strong>1-20:A-C</strong>).
+                    </p>
+
+                    <label class="mt-3 flex items-center gap-2 text-xs font-semibold text-[#212b3b]">
+                        <input type="checkbox" name="is_active" value="1" id="f-active" class="size-4 accent-[#1f1d5c]">
+                        Meja aktif untuk reservasi
+                    </label>
+
+                    <div class="mt-4 flex gap-2">
+                        <button type="submit" id="f-submit" class="admin-button admin-primary"></button>
+                        <button type="button" id="f-cancel" class="admin-button">Batal</button>
+                    </div>
+                </form>
+            </div>
+
+            {{-- Toolbar Pencarian & Filter Instan --}}
+            <div class="mt-3.5 flex flex-wrap items-center gap-2">
+                <div class="relative min-w-0 flex-1">
+                    <svg class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+                    </svg>
+                    <input id="admin-table-search" type="search" placeholder="Cari kode meja (mis. A1, 05)..."
+                           aria-label="Cari kode meja"
+                           class="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-9 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1f1d5c] focus:bg-white focus:ring-2 focus:ring-[#1f1d5c]/15 focus:outline-none">
+                </div>
+                <select id="admin-table-status" aria-label="Filter status meja"
+                        class="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-700 focus:border-[#1f1d5c] focus:bg-white focus:ring-2 focus:ring-[#1f1d5c]/15 focus:outline-none">
+                    <option value="all">Semua status</option>
+                    <option value="1">Aktif</option>
+                    <option value="0">Nonaktif</option>
+                </select>
+            </div>
+
+            {{-- Tabel Daftar Meja Terbatas dengan Sticky Header --}}
+            <div class="admin-table-wrap mt-3 max-h-[440px] overflow-x-auto overflow-y-auto rounded-lg border border-slate-200">
+                <table class="admin-table !border-0 [&_th]:!px-2.5 [&_th]:!py-2.5 [&_th:last-child]:!pr-4 [&_td]:!px-2.5 [&_td]:!py-2.5 [&_td:last-child]:!pr-4 [&_td]:!text-xs">
+                    <thead class="sticky top-0 z-10 bg-[#f8fafc] [&_th]:bg-[#f8fafc] [&_th]:shadow-[inset_0_-1px_0_#e2e8f0]">
+                        <tr>
+                            <th>KODE</th>
+                            <th>KAPASITAS</th>
+                            <th>AREA</th>
+                            <th>STATUS</th>
+                            <th style="text-align:right;">AKSI</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($tables as $t)
+                            @php
+                                $payload = [
+                                    'tables_id' => $t->tables_id,
+                                    'areas_id' => $t->areas_id,
+                                    'outlet_contents_id' => $t->outlet_contents_id,
+                                    'visibility' => $t->visibility ?? 'public',
+                                    'booking_unit' => $t->booking_unit ?? 'table',
+                                    'table_code' => $t->table_code,
+                                    'capacity' => $t->capacity,
+                                    'min_capacity' => $t->min_capacity,
+                                    'position_x' => (float) $t->position_x,
+                                    'position_y' => (float) $t->position_y,
+                                    'is_active' => $t->is_active,
+                                ];
+                                $visBadge = match ($t->visibility) {
+                                    \App\Models\Table::VISIBILITY_EVENT_ONLY => 'bg-sky-50 text-sky-700',
+                                    \App\Models\Table::VISIBILITY_BOTH => 'bg-indigo-50 text-indigo-700',
+                                    default => 'bg-slate-100 text-slate-600',
+                                };
+                            @endphp
+                            <tr data-table-row data-row-id="{{ $t->tables_id }}" data-row-code="{{ strtolower($t->table_code) }}" data-row-active="{{ $t->is_active ? '1' : '0' }}">
+                                <td>
+                                    <strong>{{ $t->table_code }}</strong>
+                                    @if ($t->isSeatUnit())
+                                        <span class="ml-1 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">Kursi</span>
+                                    @endif
+                                </td>
+                                <td class="tabular-nums">{{ $t->min_capacity }}–{{ $t->capacity }} {{ $t->isSeatUnit() ? 'kursi' : 'org' }}</td>
+                                <td>
+                                    <div>{{ $t->area?->name ?? '—' }}</div>
+                                    <span class="mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium {{ $visBadge }}">
+                                        {{ $t->visibilityLabel() }}@if($t->eventContent) · {{ \Illuminate\Support\Str::limit($t->eventContent->title, 18) }}@endif
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="admin-badge {{ $t->is_active ? 'is-active' : 'is-inactive' }}">
+                                        {{ $t->is_active ? 'Aktif' : 'Nonaktif' }}
+                                    </span>
+                                </td>
+                                <td style="text-align:right;">
+                                    <div class="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+                                        <button type="button" class="js-edit admin-mini-button"
+                                                data-id="{{ $t->tables_id }}" data-table='@json($payload)'>Edit</button>
+                                        <form method="POST" action="{{ route('admin.tables.destroy', $t) }}" class="inline"
+                                              data-confirm="Hapus meja {{ $t->table_code }}?">
+                                            @csrf @method('DELETE')
+                                            @if ($selectedEvent)
+                                                <input type="hidden" name="return_event" value="{{ $selectedEvent->outlet_contents_id }}">
+                                            @endif
+                                            <button type="submit" class="admin-mini-button" style="color:#ab3333;">Hapus</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="5" class="admin-empty">Belum ada meja di area ini.</td></tr>
+                        @endforelse
+                        <tr id="admin-table-filter-empty" class="hidden">
+                            <td colspan="5" class="py-8 text-center text-xs text-slate-400">{{ __('admin.table_empty_filter') }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <p class="admin-footnote">Admin dan Manager berbagi struktur meja &amp; denah yang sama. Meja dengan riwayat reservasi tidak dapat diubah kodenya maupun dihapus.</p>
+
+    @if ($activeFloorPlanUrl)
+        <div id="admin-floorplan-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/75 p-4" role="dialog" aria-modal="true" onclick="if (event.target === this) { this.classList.add('hidden'); this.classList.remove('flex'); }">
+            <div class="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div class="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                    <h3 class="text-sm font-bold text-[#1f1d5c]">Denah {{ $activeContextLabel }} · {{ $outlet->name }}</h3>
+                    <button type="button" onclick="var m = document.getElementById('admin-floorplan-modal'); m.classList.add('hidden'); m.classList.remove('flex');" class="grid size-8 place-items-center rounded-lg bg-slate-100 text-sm font-semibold text-slate-600 hover:bg-red-50 hover:text-red-600">✕</button>
+                </div>
+                <div class="overflow-auto bg-slate-100 p-4">
+                    <img src="{{ $activeFloorPlanUrl }}" alt="Denah {{ $activeContextLabel }}" class="mx-auto max-h-[72vh] w-auto rounded-lg shadow-sm">
+                </div>
+            </div>
+        </div>
+    @endif
+@endif
 @endsection
+
+@push('scripts')
+@if ($area || $selectedEvent)
+<script>
+(() => {
+    const panel = document.getElementById('table-panel');
+    const form = document.getElementById('table-form');
+    const canvas = document.getElementById('denah-canvas');
+    if (!panel || !form || !canvas) return;
+
+    const f = {
+        area: form.elements.areas_id,
+        code: form.elements.table_code,
+        cap: form.elements.capacity,
+        min: form.elements.min_capacity,
+        x: form.elements.position_x,
+        y: form.elements.position_y,
+        active: form.elements.is_active,
+        visibility: form.elements.visibility,
+        unit: form.elements.booking_unit,
+        event: form.elements.outlet_contents_id,
+    };
+    const eventWrap = document.getElementById('f-event-wrap');
+    const unitHint = document.getElementById('f-unit-hint');
+
+    // --- Pill toggle helpers ---
+    function highlightPills() {
+        const vis = f.visibility.value;
+        const unit = f.unit.value;
+        const isSeat = unit === 'seat';
+
+        document.querySelectorAll('.pill-unit').forEach(b => {
+            const active = b.dataset.unitBtn === unit;
+            b.classList.toggle('bg-white', active);
+            b.classList.toggle('text-slate-800', active);
+            b.classList.toggle('shadow-sm', active);
+            b.classList.toggle('text-slate-500', !active);
+        });
+
+        document.querySelectorAll('.pill-vis').forEach(b => {
+            const active = b.dataset.visBtn === vis;
+            const disabled = isSeat && b.dataset.visBtn !== 'event_only';
+            b.classList.toggle('bg-white', active);
+            b.classList.toggle('text-slate-800', active);
+            b.classList.toggle('shadow-sm', active);
+            b.classList.toggle('text-slate-500', !active);
+            b.classList.toggle('opacity-40', disabled);
+            b.classList.toggle('cursor-not-allowed', disabled);
+            b.disabled = disabled;
+        });
+    }
+
+    function syncScopeFields(source) {
+        if (source === 'unit' && f.unit.value === 'seat') {
+            f.visibility.value = 'event_only';
+        }
+        if (source === 'visibility' && f.visibility.value !== 'event_only' && f.unit.value === 'seat') {
+            f.unit.value = 'table';
+        }
+        const isSeat = f.unit.value === 'seat';
+        const needsEvent = f.visibility.value !== 'public';
+        if (eventWrap) eventWrap.classList.toggle('hidden', !needsEvent);
+        if (f.event) f.event.required = needsEvent;
+        if (f.area) f.area.required = !needsEvent;
+        if (unitHint) unitHint.classList.toggle('hidden', !isSeat);
+        highlightPills();
+    }
+
+    // Wire unit pills
+    document.querySelectorAll('.pill-unit').forEach(btn => {
+        btn.addEventListener('click', () => {
+            f.unit.value = btn.dataset.unitBtn;
+            syncScopeFields('unit');
+        });
+    });
+
+    // Wire visibility pills
+    document.querySelectorAll('.pill-vis').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (btn.disabled) return;
+            f.visibility.value = btn.dataset.visBtn;
+            syncScopeFields('visibility');
+        });
+    });
+
+    const hi = ['!bg-[#1f1d5c]', '!text-white', '!border-[#1f1d5c]', 'ring-4', 'ring-[#1f1d5c]/20'];
+    const markers = {};
+    canvas.querySelectorAll('[data-marker]').forEach((m) => {
+        markers[m.dataset.marker] = { el: m, text: m.dataset.code };
+    });
+
+    let editingId = null;
+
+    function preview() {
+        const m = editingId ? markers[editingId]?.el : null;
+        if (!m) return;
+        const codeSpan = m.querySelector('[data-code-label]');
+        if (codeSpan) codeSpan.textContent = f.code.value || '?';
+    }
+
+    function reset() {
+        Object.values(markers).forEach((o) => {
+            const codeSpan = o.el.querySelector('[data-code-label]');
+            if (codeSpan) codeSpan.textContent = o.text;
+            o.el.classList.remove(...hi);
+        });
+        editingId = null;
+    }
+
+    function open(data) {
+        reset();
+        editingId = data ? String(data.tables_id) : null;
+
+        form.action = data ? form.dataset.updateUrl.replace('__ID__', data.tables_id) : form.dataset.storeUrl;
+        document.getElementById('f-method').disabled = !data;
+        document.getElementById('panel-title').textContent = data ? ('Ubah meja ' + data.table_code) : 'Tambah meja / rentang baru';
+        document.getElementById('f-submit').textContent = data ? 'Simpan perubahan' : 'Simpan meja';
+
+        f.area.value = data ? (data.areas_id || '') : (f.area.dataset.current || '');
+        f.visibility.value = data ? (data.visibility || 'public') : (f.visibility.dataset.default || 'public');
+        f.unit.value = data ? (data.booking_unit || 'table') : 'table';
+        f.event.value = data ? (data.outlet_contents_id || '') : (f.event.dataset.default || '');
+        syncScopeFields();
+        highlightPills();
+        f.code.value = data ? data.table_code : '';
+        f.cap.value = data ? data.capacity : 2;
+        f.min.value = data ? data.min_capacity : 1;
+        f.x.value = data ? data.position_x : 50;
+        f.y.value = data ? data.position_y : 50;
+        f.active.checked = data ? Boolean(data.is_active) : true;
+        document.getElementById('f-code-hint').hidden = Boolean(data);
+
+        if (data) {
+            markers[editingId]?.el.classList.add(...hi);
+        }
+
+        panel.hidden = false;
+        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        f.code.focus({ preventScroll: true });
+        preview();
+    }
+
+    function close() {
+        reset();
+        panel.hidden = true;
+    }
+
+    document.getElementById('btn-add-table')?.addEventListener('click', () => open(null));
+    document.getElementById('f-cancel')?.addEventListener('click', close);
+
+    document.querySelectorAll('.js-edit').forEach((b) =>
+        b.addEventListener('click', () => open(JSON.parse(b.dataset.table))));
+
+    Object.entries(markers).forEach(([id, o]) =>
+        o.el.addEventListener('click', () => document.querySelector(`.js-edit[data-id="${id}"]`)?.click()));
+
+    f.code.addEventListener('input', preview);
+
+    // Filter instan daftar meja & sorot kursi di denah
+    const quickSearch = document.getElementById('admin-table-search');
+    const quickStatus = document.getElementById('admin-table-status');
+    const visibleCountEl = document.getElementById('admin-table-visible-count');
+    const emptyFilterRow = document.getElementById('admin-table-filter-empty');
+    const tableRows = Array.from(document.querySelectorAll('[data-table-row]'));
+
+    function applyTableFilter() {
+        const q = (quickSearch?.value || '').trim().toLowerCase();
+        const st = quickStatus?.value || 'all';
+        let visible = 0;
+
+        tableRows.forEach((row) => {
+            const code = row.dataset.rowCode || '';
+            const active = row.dataset.rowActive || '';
+            const matchCode = !q || code.includes(q);
+            const matchStatus = st === 'all' || active === st;
+            const show = matchCode && matchStatus;
+            row.classList.toggle('hidden', !show);
+            if (show) visible++;
+
+            const marker = markers[row.dataset.rowId]?.el;
+            if (marker) {
+                marker.classList.toggle('opacity-25', !show);
+            }
+        });
+
+        if (visibleCountEl) {
+            visibleCountEl.textContent = `${visible} meja`;
+        }
+        if (emptyFilterRow && tableRows.length > 0) {
+            emptyFilterRow.classList.toggle('hidden', visible > 0);
+        }
+    }
+
+    quickSearch?.addEventListener('input', applyTableFilter);
+    quickStatus?.addEventListener('change', applyTableFilter);
+})();
+</script>
+@endif
+@endpush

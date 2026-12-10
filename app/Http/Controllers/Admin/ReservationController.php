@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReservationController extends Controller
 {
@@ -28,6 +30,10 @@ class ReservationController extends Controller
         $status = (string) $request->query('status', 'all');
         $date = trim((string) $request->query('date', ''));
         $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : '';
+        $from = trim((string) $request->query('from', $date));
+        $to = trim((string) $request->query('to', $date));
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) === 1 ? $from : '';
+        $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) === 1 ? $to : '';
         $search = trim((string) $request->query('q', ''));
 
         // Hasil pindai QR / input kode: langsung buka halaman detail reservasi.
@@ -41,7 +47,7 @@ class ReservationController extends Controller
             if (! $found) {
                 return redirect()
                     ->route('admin.reservations.index', array_filter(['outlet' => $outletId]))
-                    ->withErrors(['lookup' => 'QR atau kode reservasi "' . e(mb_substr($lookup, 0, 40)) . '" tidak ditemukan.']);
+                    ->withErrors(['lookup' => __('admin.reservation_qr_not_found', ['code' => mb_substr($lookup, 0, 40)])]);
             }
 
             return redirect()->route('admin.reservations.show', array_filter([
@@ -52,7 +58,9 @@ class ReservationController extends Controller
 
         $base = fn (): Builder => Reservation::query()
             ->when($outletId, fn (Builder $q) => $q->where('outlets_id', $outletId))
-            ->when($date !== '', fn (Builder $q) => $q->whereDate('reservation_date', $date));
+            ->when($from !== '' && $to !== '', fn (Builder $q) => $q->whereBetween('reservation_date', [$from, $to]))
+            ->when($from !== '' && $to === '', fn (Builder $q) => $q->whereDate('reservation_date', $from))
+            ->when($from === '' && $to !== '', fn (Builder $q) => $q->whereDate('reservation_date', $to));
 
         $stats = [
             'total' => $base()->count(),
@@ -84,6 +92,8 @@ class ReservationController extends Controller
             'status' => $status,
             'statuses' => self::STATUSES,
             'date' => $date,
+            'from' => $from,
+            'to' => $to,
             'search' => $search,
             'stats' => $stats,
             'reservations' => $reservations,
@@ -144,5 +154,78 @@ class ReservationController extends Controller
             'eventTotal' => $eventTotal,
             'auditLogs' => $auditLogs,
         ]);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $outletId = is_numeric($request->query('outlet')) ? (int) $request->query('outlet') : null;
+        $status = (string) $request->query('status', 'all');
+        $filters = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
+        ]);
+        $from = $filters['from'] ?? '';
+        $to = $filters['to'] ?? '';
+        $search = trim((string) $request->query('q', ''));
+
+        $rows = Reservation::query()
+            ->with(['outlet', 'tables.area', 'latestPayment'])
+            ->when($outletId, fn (Builder $q) => $q->where('outlets_id', $outletId))
+            ->when($from !== '' || $to !== '', fn (Builder $q) => $q->whereBetween('reservation_date', [$from ?: $to, $to ?: $from]))
+            ->when(in_array($status, self::STATUSES, true), fn (Builder $q) => $q->where('reservation_status', $status))
+            ->when($search !== '', function (Builder $q) use ($search): void {
+                $term = '%' . addcslashes($search, '%_\\') . '%';
+                $q->where(function (Builder $match) use ($term): void {
+                    $match->where('reservation_code', 'like', $term)
+                        ->orWhere('customer_name', 'like', $term)
+                        ->orWhere('customer_phone', 'like', $term)
+                        ->orWhere('customer_email', 'like', $term);
+                });
+            })
+            ->orderByDesc('created_at')
+            ->orderByDesc('reservations_id')
+            ->lazy(500);
+
+        $filename = 'reservasi-admin-' . (($from || $to) ? ($from ?: $to) . '-' . ($to ?: $from) : now('Asia/Jakarta')->toDateString()) . '.csv';
+
+        return response()->streamDownload(function () use ($rows): void {
+            $stream = fopen('php://output', 'w');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, [
+                'Kode Reservasi',
+                'Nama Tamu',
+                'Telepon',
+                'Email',
+                'Outlet',
+                'Meja',
+                'Tanggal',
+                'Jam',
+                'Jumlah Tamu',
+                'Status Reservasi',
+                'Status Pembayaran',
+                'Total Harga',
+            ], ';');
+
+            foreach ($rows as $r) {
+                $tables = $r->tables->map(fn ($t) => $t->table_code . ($t->area ? ' (' . $t->area->name . ')' : ''))->implode(', ');
+                $safe = fn (string $v): string => preg_match('/^\s*[=+\-@]/u', $v) ? "'" . $v : $v;
+                fputcsv($stream, array_map($safe, [
+                    (string) $r->reservation_code,
+                    (string) $r->customer_name,
+                    (string) ($r->customer_phone ?? '—'),
+                    (string) ($r->customer_email ?? '—'),
+                    (string) ($r->outlet?->name ?? '—'),
+                    $tables !== '' ? $tables : 'Tanpa meja',
+                    $r->reservation_date?->format('Y-m-d') ?? '—',
+                    substr((string) $r->start_time, 0, 5) . '-' . substr((string) $r->end_time, 0, 5),
+                    (string) $r->guest_count,
+                    (string) $r->reservation_status,
+                    (string) ($r->latestPayment?->payment_status ?? 'unpaid'),
+                    (string) number_format((float) $r->grand_total, 0, '.', ''),
+                ]), ';');
+            }
+
+            fclose($stream);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }

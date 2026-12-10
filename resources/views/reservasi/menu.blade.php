@@ -30,14 +30,14 @@
         <div class="space-y-6">
             @if ($menuItems->isNotEmpty())
                 <section class="rounded-2xl bg-white p-4 ring-1 ring-slate-200 md:p-5">
-                    <label for="menu-search" class="sr-only">Cari menu</label>
+                    <label for="menu-search" class="sr-only">{{ __('ui.search_menu') }}</label>
                     <div class="flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 focus-within:border-[#24215f] focus-within:ring-2 focus-within:ring-[#24215f]/10">
                         <svg class="size-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
-                        <input id="menu-search" type="search" autocomplete="off" placeholder="Cari nama menu..." class="min-w-0 flex-1 bg-transparent py-2 text-sm text-slate-800 outline-none placeholder:text-slate-400">
-                        <button id="clear-menu-search" type="button" class="hidden rounded-md px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-200" aria-label="Hapus pencarian">Hapus</button>
+                        <input id="menu-search" type="search" autocomplete="off" placeholder="{{ __('ui.search_menu_placeholder') }}" class="min-w-0 flex-1 bg-transparent py-2 text-sm text-slate-800 outline-none placeholder:text-slate-400">
+                        <button id="clear-menu-search" type="button" class="hidden rounded-md px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-200" aria-label="{{ __('ui.clear_search') }}">{{ __('ui.delete') }}</button>
                     </div>
                     <nav class="mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="Filter kategori menu">
-                        <button type="button" data-menu-category="*" aria-pressed="true" class="menu-category-filter shrink-0 rounded-full border border-[#24215f] bg-[#24215f] px-4 py-2 text-xs font-semibold text-white">Semua menu <span class="ml-1 opacity-75">{{ $menuItems->count() }}</span></button>
+                        <button type="button" data-menu-category="*" aria-pressed="true" class="menu-category-filter shrink-0 rounded-full border border-[#24215f] bg-[#24215f] px-4 py-2 text-xs font-semibold text-white">{{ __('ui.all_menu') }} <span class="ml-1 opacity-75">{{ $menuItems->count() }}</span></button>
                         @foreach ($menuCategories as $category)
                             <button type="button" data-menu-category="{{ $category }}" aria-pressed="false" class="menu-category-filter shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 transition hover:border-slate-400 hover:bg-slate-50">{{ $category }} <span class="ml-1 text-slate-400">{{ $itemsByCategory[$category]->count() }}</span></button>
                         @endforeach
@@ -83,23 +83,40 @@
             @endforelse
             </div>
             <section id="menu-no-results" hidden class="rounded-2xl bg-white p-8 text-center ring-1 ring-slate-200">
-                <h2 class="font-bold text-[#252942]">Menu tidak ditemukan</h2>
-                <p class="mt-2 text-sm text-slate-500">Coba ubah kata pencarian atau pilih kategori lain.</p>
+                <h2 class="font-bold text-[#252942]">{{ __('ui.menu_not_found') }}</h2>
+                <p class="mt-2 text-sm text-slate-500">{{ __('ui.change_search_category') }}</p>
             </section>
         </div>
 
         <aside class="rounded-2xl bg-white p-5 ring-1 ring-slate-200 lg:sticky lg:top-24">
             <h2 class="border-b border-slate-100 pb-3 text-base font-bold text-[#252942]">{{ __('ui.order_summary') }}</h2>
-            <p class="mt-4 text-xs text-slate-500">{{ $selectedTable ? (__('ui.table_word') . ' ' . $selectedTable->table_code . ' · ' . $selectedTable->area?->name) : 'Tanpa pilih kursi (Mengikuti Event)' }}</p>
+            @php
+                $isCashierTableMode = ($flow['table_assignment_mode'] ?? null) === 'cashier';
+                $heldTables = $hold?->tables ?? ($selectedTable ? collect([$selectedTable]) : collect());
+                $formattedSelection = $heldTables->isNotEmpty()
+                    ? \App\Models\Table::formatSelectionDetail($heldTables, (bool) ($flow['allows_seat_booking'] ?? false))
+                    : '';
+                $menuTableLabel = $formattedSelection !== ''
+                    ? ($formattedSelection . ($selectedTable?->area?->name ? ' · ' . $selectedTable->area->name : ''))
+                    : ($isCashierTableMode
+                        ? ('Diatur oleh Kasir (Rombongan' . (! empty($flow['preferred_area_name']) ? ' · ' . $flow['preferred_area_name'] : '') . ')')
+                        : 'Tanpa pilih kursi (Mengikuti Event)');
+            @endphp
+            <p class="mt-4 text-xs text-slate-500">{{ $menuTableLabel }}</p>
             @if (! empty($flow['event_title']))
                 <p class="mt-1 text-xs font-semibold text-[#24215f]">Event: {{ $flow['event_title'] }}</p>
             @elseif (! empty($flow['promo_id']))
                 <p class="mt-1 text-xs font-semibold text-[#24215f]">Promosi: {{ $flow['promo_title'] ?? '' }}</p>
             @endif
+            @php
+                $mustPickMenu = (bool) ($flow['requires_menu'] ?? true) && ((float) ($flow['price_per_pax'] ?? 0) <= 0);
+            @endphp
             <div id="menu-order-summary" class="mt-3 space-y-2 text-sm"></div>
             <div class="mt-4 flex justify-between border-t border-slate-100 pt-3 text-sm font-bold text-[#252942]"><span>{{ __('ui.subtotal') }}</span><span id="menu-subtotal">Rp 0</span></div>
-            <button type="submit" class="mt-5 min-h-11 w-full rounded-lg bg-[#24215f] px-4 text-sm font-semibold text-white transition hover:bg-[#181644]">{{ __('ui.continue_to_confirmation') }}</button>
-            <p class="mt-2 text-center text-[11px] leading-5 text-slate-400">{{ __('ui.menu_optional_notice') }}</p>
+            <button id="menu-submit-btn" type="submit" @disabled($mustPickMenu) class="mt-5 min-h-11 w-full rounded-lg bg-[#24215f] px-4 text-sm font-semibold text-white transition hover:bg-[#181644] disabled:cursor-not-allowed disabled:opacity-50">{{ __('ui.continue_to_confirmation') }}</button>
+            <p class="mt-2 text-center text-[11px] leading-5 text-slate-400">
+                {{ $mustPickMenu ? 'Pilih minimal 1 menu untuk melanjutkan ke konfirmasi.' : __('ui.menu_optional_notice') }}
+            </p>
         </aside>
     </form>
 </div>
@@ -111,6 +128,14 @@
     const inputs = document.querySelectorAll('input[data-price]');
     const summary = document.getElementById('menu-order-summary');
     const subtotal = document.getElementById('menu-subtotal');
+    const submitBtn = document.getElementById('menu-submit-btn');
+    const mustPickMenu = @json($mustPickMenu);
+    let holdExpired = false;
+    let totalQuantity = 0;
+    const syncMenuSubmit = () => {
+        if (!submitBtn) return;
+        submitBtn.disabled = holdExpired || (mustPickMenu && totalQuantity < 1);
+    };
     const search = document.getElementById('menu-search');
     const clearSearch = document.getElementById('clear-menu-search');
     const noResults = document.getElementById('menu-no-results');
@@ -121,9 +146,11 @@
     const update = () => {
         summary.replaceChildren();
         let total = 0;
+        totalQuantity = 0;
         inputs.forEach(input => {
             const quantity = Math.max(0, Number(input.value || 0));
             if (!quantity) return;
+            totalQuantity += quantity;
             const item = input.closest('article');
             const lineTotal = Number(input.dataset.price) * quantity;
             total += lineTotal;
@@ -138,6 +165,7 @@
             summary.append(row);
         });
         subtotal.textContent = format(total);
+        syncMenuSubmit();
     };
     inputs.forEach(input => input.addEventListener('input', update));
     document.querySelectorAll('[data-quantity-step]').forEach(button => button.addEventListener('click', () => {
@@ -196,7 +224,7 @@
     const updateCountdown = () => {
         const seconds = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
         countdown.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-        if (!seconds) document.querySelector('form button[type="submit"]').disabled = true;
+        if (!seconds) { holdExpired = true; syncMenuSubmit(); }
     };
     updateCountdown(); window.setInterval(updateCountdown, 1000);
 })();

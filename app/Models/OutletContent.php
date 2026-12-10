@@ -27,6 +27,9 @@ class OutletContent extends Model
         'requires_table',
         'requires_menu',
         'price_per_pax',
+        'allows_seat_booking',
+        'uses_custom_layout',
+        'custom_floor_plan_path',
     ];
 
     protected function casts(): array
@@ -37,6 +40,8 @@ class OutletContent extends Model
             'requires_table' => 'boolean',
             'requires_menu' => 'boolean',
             'price_per_pax' => 'decimal:2',
+            'allows_seat_booking' => 'boolean',
+            'uses_custom_layout' => 'boolean',
         ];
     }
 
@@ -53,6 +58,66 @@ class OutletContent extends Model
     public function createdBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'users_id_created_by', 'users_id');
+    }
+
+    public function customTables(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Table::class, 'outlet_contents_id', 'outlet_contents_id')
+            ->whereIn('visibility', [Table::VISIBILITY_EVENT_ONLY, Table::VISIBILITY_BOTH])
+            ->orderBy('table_code');
+    }
+
+    public function getCustomFloorPlanUrlAttribute(): ?string
+    {
+        return $this->custom_floor_plan_path
+            ? asset('storage/' . ltrim($this->custom_floor_plan_path, '/'))
+            : null;
+    }
+
+    /**
+     * Create one or a batch (e.g. "RT-01 - RT-08") of custom tables scoped to this event.
+     *
+     * @return array{ok: bool, created: int, skipped: int, error: ?string}
+     */
+    public function createCustomTables(string $rawCode, int $capacity, int $minCapacity = 1, float $posX = 50, float $posY = 50): array
+    {
+        $codes = Table::expandCodes(trim($rawCode));
+        if (count($codes) > Table::MAX_BATCH) {
+            return ['ok' => false, 'created' => 0, 'skipped' => 0, 'error' => 'Maksimal ' . Table::MAX_BATCH . ' meja/kursi custom dalam sekali tambah.'];
+        }
+        foreach ($codes as $codeItem) {
+            if (strlen($codeItem) > 32) {
+                return ['ok' => false, 'created' => 0, 'skipped' => 0, 'error' => 'Setiap kode meja/kursi maksimal 32 karakter.'];
+            }
+        }
+
+        $existing = Table::where('outlet_contents_id', $this->outlet_contents_id)
+            ->whereIn('table_code', $codes)
+            ->pluck('table_code')
+            ->all();
+
+        $toCreate = array_values(array_diff($codes, $existing));
+        if ($toCreate === []) {
+            return ['ok' => false, 'created' => 0, 'skipped' => count($existing), 'error' => 'Semua kode meja tersebut sudah ada di event ini.'];
+        }
+
+        foreach ($toCreate as $code) {
+            Table::create([
+                'outlets_id' => $this->outlets_id,
+                'areas_id' => null,
+                'outlet_contents_id' => $this->outlet_contents_id,
+                'visibility' => Table::VISIBILITY_EVENT_ONLY,
+                'booking_unit' => $this->allows_seat_booking ? Table::UNIT_SEAT : Table::UNIT_TABLE,
+                'table_code' => $code,
+                'capacity' => $capacity,
+                'min_capacity' => min($minCapacity, $capacity),
+                'position_x' => $posX,
+                'position_y' => $posY,
+                'is_active' => true,
+            ]);
+        }
+
+        return ['ok' => true, 'created' => count($toCreate), 'skipped' => count($existing), 'error' => null];
     }
 
     public function scopePublishedOn(Builder $query, ?string $date = null): Builder

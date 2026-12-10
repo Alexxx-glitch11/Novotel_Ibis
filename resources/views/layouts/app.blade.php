@@ -25,14 +25,14 @@
             </a>
 
             {{-- Tombol hamburger (hanya di HP) --}}
-            <button id="nav-toggle" type="button" aria-label="Buka menu" aria-expanded="false" aria-controls="main-nav"
+            <button id="nav-toggle" type="button" aria-label="{{ __('ui.open_menu') }}" aria-expanded="false" aria-controls="main-nav"
                     class="grid size-10 place-items-center rounded-md text-neutral-800 hover:bg-black/5 md:hidden">
                 <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                     <path d="M4 7h16M4 12h16M4 17h16"/>
                 </svg>
             </button>
 
-            <nav id="main-nav" aria-label="Navigasi utama"
+            <nav id="main-nav" aria-label="{{ __('portal.nav_main') }}"
                  class="absolute inset-x-0 top-20 hidden flex-col gap-1 border-t border-black/5 bg-white px-4 pt-2 pb-5 text-base text-[#555] shadow-md
                         md:static md:flex md:flex-row md:items-center md:gap-10 md:border-0 md:bg-transparent md:p-0 md:text-[1.05rem] md:shadow-none">
                  @php

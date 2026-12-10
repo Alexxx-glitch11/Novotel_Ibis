@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
+use App\Models\Area;
 use App\Models\Outlet;
+use App\Models\OutletContent;
 use App\Models\Table;
 use App\Services\OutletAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class TableController extends Controller
@@ -23,11 +27,32 @@ class TableController extends Controller
         abort_if(! $outlet, 404, __('manager.no_outlet'));
 
         $areas = $outlet->areas()->orderBy('name')->get();
-        $area  = $areas->firstWhere('areas_id', (int) $request->query('area')) ?? $areas->first();
+        $events = OutletContent::query()
+            ->where('outlets_id', $outlet->outlets_id)
+            ->where('content_type', 'event')
+            ->orderByDesc('updated_at')
+            ->get();
 
-        $tables = $area ? $area->tables()->orderBy('table_code')->get() : collect();
+        $selectedEvent = $request->filled('event')
+            ? $events->firstWhere('outlet_contents_id', (int) $request->query('event'))
+            : null;
 
-        return view('manager.tables.index', compact('outlets', 'outlet', 'areas', 'area', 'tables'));
+        if ($selectedEvent) {
+            $area = null;
+            $tables = Table::query()
+                ->where('outlets_id', $outlet->outlets_id)
+                ->where('outlet_contents_id', $selectedEvent->outlet_contents_id)
+                ->with(['area', 'eventContent'])
+                ->orderBy('table_code')
+                ->get();
+        } else {
+            $area = $areas->firstWhere('areas_id', (int) $request->query('area')) ?? $areas->first();
+            $tables = $area
+                ? $area->allAreaTables()->with(['area', 'eventContent'])->orderBy('table_code')->get()
+                : collect();
+        }
+
+        return view('manager.tables.index', compact('outlets', 'outlet', 'areas', 'area', 'events', 'selectedEvent', 'tables'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -36,37 +61,60 @@ class TableController extends Controller
         app(OutletAccess::class)->assertCanAccess($request->user(), $outletId);
 
         $data = $request->validate([
-            'outlets_id'   => ['required', 'integer', 'exists:outlets,outlets_id'],
-            'areas_id'     => ['required', 'integer', Rule::exists('areas', 'areas_id')->where('outlets_id', $outletId)],
-            'table_code'   => ['required', 'string', 'max:40'],
-            'capacity'     => ['required', 'integer', 'min:1', 'max:50'],
-            'min_capacity' => ['required', 'integer', 'min:1', 'lte:capacity'],
-            'position_x'   => ['nullable', 'numeric', 'between:0,100'],
-            'position_y'   => ['nullable', 'numeric', 'between:0,100'],
+            'outlets_id'         => ['required', 'integer', 'exists:outlets,outlets_id'],
+            'visibility'         => ['nullable', Rule::in([Table::VISIBILITY_PUBLIC, Table::VISIBILITY_EVENT_ONLY, Table::VISIBILITY_BOTH])],
+            'booking_unit'       => ['nullable', Rule::in([Table::UNIT_TABLE, Table::UNIT_SEAT])],
+            'outlet_contents_id' => ['nullable', 'integer', Rule::exists('outlet_contents', 'outlet_contents_id')->where('outlets_id', $outletId)->where('content_type', 'event')],
+            'areas_id'           => ['nullable', 'integer', Rule::exists('areas', 'areas_id')->where('outlets_id', $outletId)],
+            'table_code'         => ['required', 'string', 'max:255'],
+            'capacity'           => ['required', 'integer', 'min:1', 'max:100'],
+            'min_capacity'       => ['required', 'integer', 'min:1', 'lte:capacity'],
+            'position_x'         => ['nullable', 'numeric', 'between:0,100'],
+            'position_y'         => ['nullable', 'numeric', 'between:0,100'],
         ], [
             'min_capacity.lte' => __('manager.v_min_lte'),
             'areas_id.exists'  => __('manager.v_area_exists'),
         ]);
 
-        $rawCode = trim($data['table_code']);
-        $codes = $this->expandTableCodes($rawCode);
-
-        if (count($codes) > 50) {
-            return back()->withErrors(['table_code' => 'Maksimal 50 meja dalam sekali tambah.'])->withInput();
+        $bookingUnit = $data['booking_unit'] ?? Table::UNIT_TABLE;
+        $visibility = $data['visibility'] ?? Table::VISIBILITY_PUBLIC;
+        if ($bookingUnit === Table::UNIT_SEAT) {
+            $visibility = Table::VISIBILITY_EVENT_ONLY;
+        }
+        $eventId = $visibility === Table::VISIBILITY_PUBLIC ? null : ($data['outlet_contents_id'] ?? null);
+        if ($visibility !== Table::VISIBILITY_PUBLIC && ! $eventId) {
+            return back()->withErrors(['outlet_contents_id' => 'Pilih event untuk meja/kursi khusus event.'])->withInput();
+        }
+        if ($visibility === Table::VISIBILITY_PUBLIC && empty($data['areas_id'])) {
+            return back()->withErrors(['areas_id' => __('manager.v_area_exists')])->withInput();
         }
 
+        $rawCode = trim($data['table_code']);
+        $codes = Table::expandCodes($rawCode);
+
+        if (count($codes) > Table::MAX_BATCH) {
+            return back()->withErrors(['table_code' => __('manager.max_tables_batch', ['max' => Table::MAX_BATCH])])->withInput();
+        }
+        foreach ($codes as $codeItem) {
+            if (strlen($codeItem) > 32) {
+                return back()->withErrors(['table_code' => 'Setiap kode meja/kursi maksimal 32 karakter.'])->withInput();
+            }
+        }
+
+        $dupQuery = fn () => Table::where('outlets_id', $outletId)
+            ->when($eventId === null, fn ($q) => $q->whereNull('outlet_contents_id'), fn ($q) => $q->where('outlet_contents_id', $eventId));
+
         if (count($codes) === 1) {
-            $exists = Table::where('outlets_id', $outletId)->where('table_code', $codes[0])->exists();
-            if ($exists) {
+            if ($dupQuery()->where('table_code', $codes[0])->exists()) {
                 return back()->withErrors(['table_code' => __('manager.v_code_unique')])->withInput();
             }
         }
 
-        $existing = Table::where('outlets_id', $outletId)->whereIn('table_code', $codes)->pluck('table_code')->all();
+        $existing = $dupQuery()->whereIn('table_code', $codes)->pluck('table_code')->all();
         $toCreate = array_values(array_diff($codes, $existing));
 
         if (! $toCreate) {
-            return back()->withErrors(['table_code' => 'Semua kode meja pada rentang tersebut sudah ada di outlet ini.'])->withInput();
+            return back()->withErrors(['table_code' => __('manager.all_table_codes_exist')])->withInput();
         }
 
         $isActive = $request->boolean('is_active');
@@ -76,50 +124,29 @@ class TableController extends Controller
 
         foreach ($toCreate as $code) {
             $lastTable = Table::create([
-                'outlets_id'   => $outletId,
-                'areas_id'     => (int) $data['areas_id'],
-                'table_code'   => $code,
-                'capacity'     => (int) $data['capacity'],
-                'min_capacity' => (int) $data['min_capacity'],
-                'position_x'   => $posX,
-                'position_y'   => $posY,
-                'is_active'    => $isActive,
+                'outlets_id'         => $outletId,
+                'areas_id'           => ! empty($data['areas_id']) ? (int) $data['areas_id'] : null,
+                'outlet_contents_id' => $eventId ? (int) $eventId : null,
+                'visibility'         => $visibility,
+                'booking_unit'       => $bookingUnit,
+                'table_code'         => $code,
+                'capacity'           => (int) $data['capacity'],
+                'min_capacity'       => (int) $data['min_capacity'],
+                'position_x'         => $posX,
+                'position_y'         => $posY,
+                'is_active'          => $isActive,
             ]);
+        }
+
+        if ($eventId) {
+            OutletContent::where('outlet_contents_id', $eventId)->update(['uses_custom_layout' => true]);
         }
 
         $message = count($toCreate) === 1
             ? __('manager.tbl_added')
             : count($toCreate) . ' meja berhasil ditambahkan' . (count($existing) ? ' (' . count($existing) . ' sudah ada dilewati).' : '.');
 
-        return $this->backTo($lastTable, $message);
-    }
-
-    /** @return list<string> */
-    private function expandTableCodes(string $input): array
-    {
-        if (preg_match('/^([A-Za-z\-_]*?)(\d+)\s*-\s*([A-Za-z\-_]*?)(\d+)$/', $input, $m)) {
-            $prefix = $m[1];
-            $prefix2 = $m[3];
-            $startStr = $m[2];
-            $endStr = $m[4];
-
-            if ($prefix2 === '' || strcasecmp($prefix, $prefix2) === 0) {
-                $start = (int) $startStr;
-                $end = (int) $endStr;
-                if ($end >= $start) {
-                    $padLen = strlen($startStr) > 1 && str_starts_with($startStr, '0') ? strlen($startStr) : 0;
-                    $codes = [];
-                    for ($i = $start; $i <= $end; $i++) {
-                        $num = $padLen > 0 ? str_pad((string) $i, $padLen, '0', STR_PAD_LEFT) : (string) $i;
-                        $codes[] = strtoupper($prefix) . $num;
-                    }
-
-                    return $codes;
-                }
-            }
-        }
-
-        return [$input];
+        return $this->backTo($lastTable, $message, null, $request->input('return_event'));
     }
 
     public function update(Request $request, Table $table): RedirectResponse
@@ -129,7 +156,11 @@ class TableController extends Controller
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $data['outlets_id']);
         $table->update($data);
 
-        return $this->backTo($table, __('manager.tbl_updated'));
+        if (! empty($data['outlet_contents_id'])) {
+            OutletContent::where('outlet_contents_id', $data['outlet_contents_id'])->update(['uses_custom_layout' => true]);
+        }
+
+        return $this->backTo($table, __('manager.tbl_updated'), null, $request->input('return_event'));
     }
 
     public function destroy(Request $request, Table $table): RedirectResponse
@@ -137,13 +168,86 @@ class TableController extends Controller
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $table->outlets_id);
         // Meja yang sudah punya riwayat reservasi tidak boleh dihapus (jejak data)
         if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
-            return $this->backTo($table, null, __('manager.tbl_has_history'));
+            return $this->backTo($table, null, __('manager.tbl_has_history'), $request->input('return_event'));
         }
 
-        $redirect = $this->backTo($table, __('manager.tbl_deleted'));
+        $redirect = $this->backTo($table, __('manager.tbl_deleted'), null, $request->input('return_event'));
         $table->delete();
 
         return $redirect;
+    }
+
+    public function storeEventFloorPlan(Request $request, OutletContent $outletContent): RedirectResponse
+    {
+        app(OutletAccess::class)->assertCanAccess($request->user(), (int) $outletContent->outlets_id);
+        abort_unless($outletContent->content_type === 'event', 404);
+
+        $request->validate([
+            'floor_plan' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
+        if ($outletContent->custom_floor_plan_path && Storage::disk('public')->exists($outletContent->custom_floor_plan_path)) {
+            Storage::disk('public')->delete($outletContent->custom_floor_plan_path);
+        }
+
+        $path = $request->file('floor_plan')->store('event-floorplans', 'public');
+        $outletContent->update([
+            'uses_custom_layout' => true,
+            'custom_floor_plan_path' => $path,
+        ]);
+
+        return redirect()
+            ->route('manager.tables.index', ['outlet' => $outletContent->outlets_id, 'event' => $outletContent->outlet_contents_id])
+            ->with('success', 'Denah event berhasil diunggah.');
+    }
+
+    public function destroyEventFloorPlan(Request $request, OutletContent $outletContent): RedirectResponse
+    {
+        app(OutletAccess::class)->assertCanAccess($request->user(), (int) $outletContent->outlets_id);
+        if ($outletContent->custom_floor_plan_path && Storage::disk('public')->exists($outletContent->custom_floor_plan_path)) {
+            Storage::disk('public')->delete($outletContent->custom_floor_plan_path);
+        }
+        $outletContent->update(['custom_floor_plan_path' => null]);
+
+        return redirect()
+            ->route('manager.tables.index', ['outlet' => $outletContent->outlets_id, 'event' => $outletContent->outlet_contents_id])
+            ->with('success', 'Denah event dihapus.');
+    }
+
+    public function updateAreaSmoking(Request $request, Area $area): RedirectResponse
+    {
+        app(OutletAccess::class)->assertCanAccess($request->user(), (int) $area->outlets_id);
+
+        $data = $request->validate([
+            'smoking_type' => ['nullable', 'string', Rule::in([Area::SMOKING_FREE, Area::SMOKING_AREA])],
+        ]);
+
+        $newType = ($data['smoking_type'] ?? '') !== '' ? $data['smoking_type'] : null;
+        $oldType = $area->smoking_type;
+
+        if ($newType !== $oldType) {
+            DB::transaction(function () use ($area, $newType, $oldType, $request): void {
+                $area->update(['smoking_type' => $newType]);
+
+                DB::table('audit_logs')->insert([
+                    'users_id'    => auth()->id(),
+                    'action'      => 'area_smoking_updated',
+                    'entity_type' => 'area',
+                    'entity_id'   => $area->areas_id,
+                    'old_values'  => json_encode(['smoking_type' => $oldType]),
+                    'new_values'  => json_encode(['smoking_type' => $newType]),
+                    'ip_address'  => $request->ip(),
+                    'user_agent'  => (string) $request->userAgent(),
+                    'created_at'  => now(),
+                ]);
+            });
+        }
+
+        $label = $area->fresh()->smokingLabel() ?? 'Belum ditandai';
+
+        return redirect()
+            ->route('manager.tables.index', ['outlet' => $area->outlets_id, 'area' => $area->areas_id])
+            ->with('success', 'Status ruangan "' . $area->name . '" diperbarui menjadi: ' . $label . '.');
     }
 
     private function validated(Request $request, ?Table $table = null): array
@@ -151,22 +255,47 @@ class TableController extends Controller
         $outletId = (int) $request->input('outlets_id');
 
         $data = $request->validate([
-            'outlets_id'   => ['required', 'integer', 'exists:outlets,outlets_id'],
-            'areas_id'     => ['required', 'integer', Rule::exists('areas', 'areas_id')->where('outlets_id', $outletId)],
-            'table_code'   => [
-                'required', 'string', 'max:20',
-                Rule::unique('tables', 'table_code')->where('outlets_id', $outletId)->ignore($table?->tables_id, 'tables_id'),
-            ],
-            'capacity'     => ['required', 'integer', 'min:1', 'max:50'],
-            'min_capacity' => ['required', 'integer', 'min:1', 'lte:capacity'],
-            'position_x'   => ['nullable', 'numeric', 'between:0,100'],
-            'position_y'   => ['nullable', 'numeric', 'between:0,100'],
+            'outlets_id'         => ['required', 'integer', 'exists:outlets,outlets_id'],
+            'visibility'         => ['nullable', Rule::in([Table::VISIBILITY_PUBLIC, Table::VISIBILITY_EVENT_ONLY, Table::VISIBILITY_BOTH])],
+            'booking_unit'       => ['nullable', Rule::in([Table::UNIT_TABLE, Table::UNIT_SEAT])],
+            'outlet_contents_id' => ['nullable', 'integer', Rule::exists('outlet_contents', 'outlet_contents_id')->where('outlets_id', $outletId)->where('content_type', 'event')],
+            'areas_id'           => ['nullable', 'integer', Rule::exists('areas', 'areas_id')->where('outlets_id', $outletId)],
+            'table_code'         => ['required', 'string', 'max:20'],
+            'capacity'           => ['required', 'integer', 'min:1', 'max:100'],
+            'min_capacity'       => ['required', 'integer', 'min:1', 'lte:capacity'],
+            'position_x'         => ['nullable', 'numeric', 'between:0,100'],
+            'position_y'         => ['nullable', 'numeric', 'between:0,100'],
         ], [
-            'table_code.unique' => __('manager.v_code_unique'),
-            'min_capacity.lte'  => __('manager.v_min_lte'),
-            'areas_id.exists'   => __('manager.v_area_exists'),
+            'min_capacity.lte' => __('manager.v_min_lte'),
+            'areas_id.exists'  => __('manager.v_area_exists'),
         ]);
 
+        $bookingUnit = $data['booking_unit'] ?? Table::UNIT_TABLE;
+        $visibility = $data['visibility'] ?? Table::VISIBILITY_PUBLIC;
+        if ($bookingUnit === Table::UNIT_SEAT) {
+            $visibility = Table::VISIBILITY_EVENT_ONLY;
+        }
+        $eventId = $visibility === Table::VISIBILITY_PUBLIC ? null : ($data['outlet_contents_id'] ?? null);
+        if ($visibility !== Table::VISIBILITY_PUBLIC && ! $eventId) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['outlet_contents_id' => 'Pilih event untuk meja/kursi khusus event.']);
+        }
+        if ($visibility === Table::VISIBILITY_PUBLIC && empty($data['areas_id'])) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['areas_id' => __('manager.v_area_exists')]);
+        }
+
+        $dupExists = Table::where('outlets_id', $outletId)
+            ->when($eventId === null, fn ($q) => $q->whereNull('outlet_contents_id'), fn ($q) => $q->where('outlet_contents_id', $eventId))
+            ->where('table_code', trim($data['table_code']))
+            ->when($table, fn ($q) => $q->where('tables_id', '<>', $table->tables_id))
+            ->exists();
+        if ($dupExists) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['table_code' => __('manager.v_code_unique')]);
+        }
+
+        $data['areas_id'] = ! empty($data['areas_id']) ? (int) $data['areas_id'] : null;
+        $data['outlet_contents_id'] = $eventId ? (int) $eventId : null;
+        $data['visibility'] = $visibility;
+        $data['booking_unit'] = $bookingUnit;
         $data['position_x'] = $data['position_x'] ?? ($table?->position_x ?? 50);
         $data['position_y'] = $data['position_y'] ?? ($table?->position_y ?? 50);
         $data['is_active'] = $request->boolean('is_active');
@@ -174,12 +303,18 @@ class TableController extends Controller
         return $data;
     }
 
-    private function backTo(Table $table, ?string $success = null, ?string $error = null): RedirectResponse
+    private function backTo(Table $table, ?string $success = null, ?string $error = null, mixed $returnEvent = null): RedirectResponse
     {
-        $redirect = redirect()->route('manager.tables.index', [
-            'outlet' => $table->outlets_id,
-            'area'   => $table->areas_id,
-        ]);
+        $params = ['outlet' => $table->outlets_id];
+        if ($returnEvent) {
+            $params['event'] = (int) $returnEvent;
+        } elseif ($table->areas_id) {
+            $params['area'] = $table->areas_id;
+        } elseif ($table->outlet_contents_id) {
+            $params['event'] = $table->outlet_contents_id;
+        }
+
+        $redirect = redirect()->route('manager.tables.index', $params);
 
         return $success ? $redirect->with('success', $success) : $redirect->with('error', $error);
     }

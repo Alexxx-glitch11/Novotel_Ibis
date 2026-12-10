@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'site_title'      => 'Novotel & Ibis YIA Restaurant Reservation',
+    'site_title'      => 'DINEA – Dining Experience | Novotel & ibis Yogyakarta International Airport',
     'open_menu'       => 'Open menu',
     'nav_home'        => 'Home',
     'nav_restaurant'  => 'Restaurant',
@@ -142,4 +142,7 @@ return [
     'total_payment' => 'Total payment',
     'no_menu_ordered' => 'No menu items have been ordered.',
     'confirm_order' => 'Continue to payment',
+    'search_menu' => 'Search menu', 'search_menu_placeholder' => 'Search menu items…', 'clear_search' => 'Clear search', 'all_menu' => 'All menu items', 'menu_not_found' => 'No menu items found', 'change_search_category' => 'Try another search term or select a different category.',
+    'event_no_menu' => 'This event does not require menu selection.', 'event_no_menu_continue' => 'This event does not require menu selection. Use the button on the right to continue to confirmation.', 'continue_confirmation' => 'Continue to confirmation', 'choose_date_time_guests' => 'Select a date, time, and guest count to see available tables.', 'choose_date_time_capacity' => 'Select an arrival date and time to check remaining group seating capacity.', 'group_capacity_available' => ':available seats are available at this time, enough for :count guests. Use the button on the right to continue.', 'group_capacity_insufficient' => 'Sorry, the remaining seats at this time (:available seats) are not enough for :count guests. Please choose another time.', 'no_tables_available' => 'No tables are available at this time.', 'availability_error' => 'Table availability could not be checked. Please try again.', 'proof_zoom_hint' => 'Click to enlarge', 'proof_preview' => 'Payment proof preview', 'proof_preview_full' => 'Full payment proof preview', 'view_preview' => 'View preview', 'change_file' => 'Replace file', 'delete' => 'Delete', 'reset' => 'Reset', 'event_label' => 'Event', 'promotion_label' => 'Promotion', 'restaurant_floorplan' => 'Restaurant floor plan', 'view_floorplan' => 'View :area floor plan', 'availability_prompt' => 'Select a date, time, and guest count to see available tables.',
+    'event_no_table_select' => 'This event does not require selecting specific seats.', 'event_no_table_help' => 'You can continue to the next step without selecting seat numbers.', 'group_reservation' => 'Group reservation (> :count guests) · Tables assigned by Cashier', 'no_manual_table' => 'No manual table selection', 'cashier_arranged_group' => 'Assigned by Cashier (Group)', 'no_seat_for_event' => 'No seat selection (Event seating)', 'busy_checking_tables' => 'Checking table availability…', 'busy_checking_group' => 'Checking group seating capacity…', 'tables_available_for_time' => ':count tables are available at this time.', 'group_capacity_error' => 'Seating capacity could not be checked. Make sure the visit time has not passed, then try again.', 'max_guests_reservation' => 'A group reservation can include up to :count guests.', 'guest_count_capacity_prompt' => 'Select a date, time, and guest count (up to :count) to check availability.', 'promotion_selected' => 'Selected promotion:', 'promotion_next_step' => 'After you select seats/tables and a schedule, the Promotions category will open at the Choose Menu step.', 'chairs_meals' => 'seats/tables',
 ];

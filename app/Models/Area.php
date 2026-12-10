@@ -8,6 +8,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Area extends Model
 {
+    public const SMOKING_FREE = 'free_smoking';
+    public const SMOKING_AREA = 'smoking';
+
     protected $table = 'areas';
 
     protected $primaryKey = 'areas_id';
@@ -20,9 +23,29 @@ class Area extends Model
         'outlets_id',
         'name',
         'description',
+        'smoking_type',
         'floor_plan_path',
         'is_active',
     ];
+
+    public function isFreeSmoking(): bool
+    {
+        return $this->smoking_type === self::SMOKING_FREE;
+    }
+
+    public function isSmokingArea(): bool
+    {
+        return $this->smoking_type === self::SMOKING_AREA;
+    }
+
+    public function smokingLabel(): ?string
+    {
+        return match ($this->smoking_type) {
+            self::SMOKING_FREE => 'Free Smoking',
+            self::SMOKING_AREA => 'Smoking Area',
+            default => null,
+        };
+    }
 
     protected function casts(): array
     {
@@ -37,6 +60,12 @@ class Area extends Model
     }
 
     public function tables(): HasMany
+    {
+        return $this->hasMany(Table::class, 'areas_id', 'areas_id')
+            ->whereIn('visibility', [Table::VISIBILITY_PUBLIC, Table::VISIBILITY_BOTH]);
+    }
+
+    public function allAreaTables(): HasMany
     {
         return $this->hasMany(Table::class, 'areas_id', 'areas_id');
     }

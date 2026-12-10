@@ -4,12 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'Kasir') · RRMS</title>
+    <title>@yield('title', __('portal.cashier_default_title')) · {{ config('app.name') }}</title>
     <link rel="icon" type="image/png" href="{{ asset('images/dinea-favicon.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="stylesheet" href="{{ asset('css/backend-polish.css') }}">
     <script src="{{ asset('js/jsQR.min.js') }}"></script>
     <style>
         :root {
@@ -27,11 +28,7 @@
             --red-bg: #fff0ef;
             --red-ink: #ab3333;
         }
-        html { font-size: 16.5px; }
-        body { font-size: 0.95rem; line-height: 1.5; background: var(--bg-page); color: var(--text-ink); }
-        .text-\[10px\] { font-size: 0.75rem !important; }
-        .text-\[11px\] { font-size: 0.8125rem !important; }
-        .text-xs { font-size: 0.84rem !important; line-height: 1.35 !important; }
+        body { font-size: 0.9375rem; line-height: 1.5; background: var(--bg-page); color: var(--text-ink); }
 
         .backend-mobile-topbar { position: sticky; top: 0; z-index: 30; border-bottom: 1px solid #eef1f7; }
         .backend-topbar { position: sticky; top: 0; z-index: 30; border-bottom: 1px solid #eef1f7; }
@@ -138,12 +135,12 @@
         .cashier-side-stack { display: grid; gap: 16px; }
         .cashier-detail-list { margin: 14px 0 0; }
         .cashier-detail-row {
-            display: grid; grid-template-columns: 155px 1fr; gap: 10px;
+            display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px;
             padding: 13px 0; border-bottom: 1px solid var(--border-line); font-size: 13px;
         }
         .cashier-detail-row:last-child { border-bottom: 0; }
         .cashier-detail-row dt { color: var(--text-muted); font-size: 12px; }
-        .cashier-detail-row dd { margin: 0; font-weight: 600; color: var(--text-ink); }
+        .cashier-detail-row dd { margin: 0; font-weight: 600; color: var(--text-ink); word-break: break-word; }
 
         .cashier-stepper { display: flex; align-items: center; gap: 8px; }
         .cashier-step-btn {
@@ -162,15 +159,30 @@
         .cashier-progress-bar { height: 100%; border-radius: 5px; background: var(--brand-navy); }
         .cashier-footnote { margin: 18px 0 0; font-size: 12px; color: var(--text-muted); }
 
-        /* Modal & Camera QR Scanner */
-        .cashier-modal-backdrop {
-            position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 42, .55);
-            display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto;
+        /* Native Modal Dialog & Camera QR Scanner */
+        dialog.cashier-qr-dialog {
+            width: min(100% - 32px, 520px);
+            max-width: 520px;
+            border: 0;
+            border-radius: 18px;
+            padding: 22px;
+            background: #fff;
+            color: var(--text-ink);
+            box-shadow: 0 24px 60px rgba(15, 23, 42, .25);
+            margin: auto;
         }
-        .cashier-modal-card {
-            width: 100%; max-width: 520px; background: #fff; border-radius: 18px;
-            padding: 22px; box-shadow: 0 24px 60px rgba(15, 23, 42, .25); margin: auto;
+        dialog.cashier-qr-dialog[open] {
+            display: block;
         }
+        dialog.cashier-qr-dialog:modal {
+            overscroll-behavior: contain;
+        }
+        dialog.cashier-qr-dialog::backdrop {
+            background: rgba(15, 23, 42, .55);
+            overflow: hidden;
+            overscroll-behavior: contain;
+        }
+        .cashier-input:user-invalid { border-color: var(--red-ink); background: var(--red-bg); }
         .cashier-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
         .cashier-modal-title { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-ink); }
         .cashier-modal-sub { margin: 3px 0 0; font-size: 12px; color: var(--text-muted); }
@@ -232,7 +244,8 @@
         }
         .cashier-filter-row .cashier-input:focus,
         .cashier-filter-row .cashier-select:focus { background: #fff; }
-        .cashier-filter-date { display: flex; align-items: center; gap: 6px; flex: 0 1 155px; min-width: 140px; }
+        .cashier-filter-date { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+        .cashier-filter-date input[type="date"] { width: 152px; flex-shrink: 0; }
         .cashier-filter-select { flex: 0 1 140px; min-width: 128px; }
         .cashier-search-box { position: relative; flex: 1 1 200px; min-width: 180px; }
         .cashier-search-icon {
@@ -241,29 +254,33 @@
         }
         .cashier-search-box .cashier-input { padding-left: 40px !important; }
         .cashier-filter-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .cashier-history-filter .cashier-filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px; }
+        .cashier-history-filter .cashier-filter-row > label,
+        .cashier-history-filter .cashier-filter-select,
+        .cashier-history-filter .cashier-search-box,
+        .cashier-history-filter .cashier-filter-actions { min-width: 0; width: 100%; flex: initial; }
+        .cashier-history-filter .cashier-filter-row > label .cashier-input,
+        .cashier-history-filter .cashier-search-box .cashier-input,
+        .cashier-history-filter .cashier-filter-select .cashier-select { width: 100%; }
+        .cashier-history-filter .cashier-filter-row > label input[type="search"] { padding-left: 40px; }
+        @media (min-width: 1024px) {
+            .cashier-history-filter .cashier-filter-row { grid-template-columns: minmax(140px,.85fr) minmax(140px,.85fr) minmax(155px,.9fr) minmax(280px,2fr) auto; }
+        }
+        @media (max-width: 600px) {
+            .cashier-history-filter .cashier-filter-row { grid-template-columns: minmax(0, 1fr); }
+            .cashier-history-filter .cashier-filter-actions { grid-column: auto; }
+        }
 
-        /* === START: Row Hover Highlights (easily revertible) === */
-        .cashier-table tbody tr:not(:has(td[colspan])) td {
-            transition: background-color 0.14s ease, box-shadow 0.14s ease;
-        }
-        .cashier-table tbody tr:not(:has(td[colspan])):hover td {
-            background-color: #e8eeff !important;
-        }
-        .cashier-table tbody tr:not(:has(td[colspan])):hover td:first-child {
-            box-shadow: inset 3px 0 0 var(--brand-navy);
-        }
         .cashier-mobile-item {
             transition: background-color 0.14s ease, border-color 0.14s ease;
         }
         .cashier-mobile-item:hover {
-            background-color: #eef2ff;
-            border-color: #c7d2fe;
+            background-color: #f8fafc;
+            border-color: #cbd5e1;
         }
-        /* === END: Row Hover Highlights === */
 
         .cashier-arrival-row { transition: background-color 0.14s ease; cursor: pointer; }
         .cashier-table tbody tr.is-selected-arrival td { background-color: #eef2ff !important; }
-        .cashier-table tbody tr.is-selected-arrival td:first-child { box-shadow: inset 3px 0 0 var(--brand-navy); }
         .cashier-quick-picks { display: flex; flex-wrap: wrap; gap: 6px; }
         .cashier-quick-chip {
             padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-line);
@@ -302,16 +319,17 @@
         }
     </style>
     @stack('styles')
+    <link rel="stylesheet" href="{{ asset('css/backend-ui-refresh.css') }}">
 </head>
-<body class="bg-[#f6f8fc] font-sans text-[#212b3b] antialiased">
+<body class="backend-app bg-[#f6f8fc] font-sans text-[#212b3b] antialiased">
     @php
         $outletQuery = request('outlet');
         $outletParams = is_scalar($outletQuery) && ctype_digit((string) $outletQuery) ? ['outlet' => $outletQuery] : [];
         $nav = [
-            ['Ringkasan', route('cashier.dashboard', $outletParams), request()->routeIs('cashier.dashboard'), 'dashboard', null],
-            ['Reservasi', route('cashier.reservations.index', $outletParams), request()->routeIs('cashier.reservations.*'), 'reservations', null],
-            ['Riwayat reservasi', route('cashier.history.index', $outletParams), request()->routeIs('cashier.history.*', 'cashier.qr.*'), 'checkins', null],
-            ['Permintaan pembatalan', route('cashier.cancellations.index', $outletParams), request()->routeIs('cashier.cancellations.*'), 'cancellations', 'cancellations'],
+            [__('portal.nav_overview'), route('cashier.dashboard', $outletParams), request()->routeIs('cashier.dashboard'), 'dashboard', null, 'layout-dashboard'],
+            [__('portal.nav_reservations'), route('cashier.reservations.index', $outletParams), request()->routeIs('cashier.reservations.*'), 'reservations', null, 'calendar'],
+            [__('portal.nav_reservation_history'), route('cashier.history.index', $outletParams), request()->routeIs('cashier.history.*', 'cashier.qr.*'), 'checkins', null, 'history'],
+            [__('portal.nav_cancellation_requests'), route('cashier.cancellations.index', $outletParams), request()->routeIs('cashier.cancellations.*'), 'cancellations', 'cancellations', 'x-circle'],
         ];
         $liveActiveChannel = match (true) {
             request()->routeIs('cashier.reservations.*') => 'reservations',
@@ -332,7 +350,7 @@
         </div>
         <div class="flex items-center gap-1">
             @include('partials.lang-switcher')
-            <button id="cashier-sidebar-toggle" type="button" aria-label="Buka navigasi" class="grid size-10 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
+            <button id="cashier-sidebar-toggle" type="button" aria-label="{{ __('portal.menu_open') }}" class="grid size-10 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
                 <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>
         </div>
@@ -340,24 +358,23 @@
 
     <div class="cashier-app-grid md:grid md:min-h-screen md:grid-cols-[244px_minmax(0,1fr)]">
         <aside id="cashier-sidebar" class="backend-sidebar fixed inset-y-0 left-0 z-40 hidden w-[244px] flex-col overflow-y-auto bg-white px-[14px] pb-5 pt-0 shadow-xl md:sticky md:top-0 md:flex md:h-screen md:shadow-none">
-            <div class="hidden items-center justify-center px-2.5 md:flex" style="height:70px;">
+            <div class="hidden items-center justify-center border-b border-slate-100 px-2.5 md:flex" style="height:70px;">
                 <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:58px;width:auto;" class="object-contain">
             </div>
 
-            <p class="mt-2 px-2.5 text-[10px] font-semibold tracking-[0.035em] text-[#6e7a8f] uppercase">Reservation Management</p>
-            <p class="mt-3 px-2.5 text-xs font-semibold tracking-wide text-[#6e7a8f] uppercase">Kasir</p>
+            <p class="mt-4 px-2.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">{{ __('portal.nav_main') }}</p>
+            <p class="mt-3 px-2.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">{{ __('portal.cashier_role') }}</p>
 
-            <nav class="mt-2 flex flex-col gap-1.5" aria-label="Navigasi Kasir">
-                @foreach ($nav as [$label, $href, $active, $liveChannel, $livePending])
+            <nav class="mt-2 flex flex-col gap-1" aria-label="{{ __('portal.nav_cashier') }}">
+                @foreach ($nav as [$label, $href, $active, $liveChannel, $livePending, $iconName])
                     <a href="{{ $href }}" data-live-nav="{{ $liveChannel }}"
-                       class="flex min-h-10 items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13.5px] transition-colors
-                              {{ $active ? 'bg-[#e8edff] font-semibold text-[#21265d]' : 'text-[#6e7a8f] hover:bg-[#f6f8fc] hover:text-[#21265d]' }}">
-                        <span class="w-3.5 shrink-0 text-xs leading-none">{{ $active ? '●' : '○' }}</span>
+                       class="group flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] transition-colors
+                              {{ $active ? 'bg-[#eef2ff] font-semibold text-[#1e1b4b]' : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900' }}">
+                        <span class="shrink-0 transition-colors {{ $active ? 'text-[#21265d]' : 'text-slate-400 group-hover:text-slate-600' }}">
+                            @include('partials.backend-icon', ['name' => $iconName, 'class' => 'size-[16px]'])
+                        </span>
                         <span class="leading-tight">{{ $label }}</span>
-                        @if ($livePending)
-                            <span class="live-nav-badge" data-live-pending="{{ $livePending }}" hidden></span>
-                        @endif
-                        <span class="live-nav-dot" data-live-dot="{{ $liveChannel }}" hidden title="Data baru masuk"></span>
+                        <span class="live-nav-dot" data-live-dot="{{ $liveChannel }}" hidden title="{{ __('portal.new_data') }}"></span>
                     </a>
                 @endforeach
             </nav>
@@ -369,15 +386,13 @@
             <header class="backend-topbar hidden h-[70px] items-center justify-end gap-5 bg-white px-10 md:flex">
                 <time class="text-sm text-slate-500">{{ $today }}</time>
                 @include('partials.lang-switcher')
+                @include('partials.backend-user-pill', ['portalRole' => 'cashier'])
                 <form method="POST" action="{{ route('cashier.logout') }}">
                     @csrf
                     <button type="submit" class="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                        Keluar
+                        {{ __('portal.logout') }}
                     </button>
                 </form>
-                <span translate="no" class="grid size-10 place-items-center rounded-full bg-[#1f1d5c] text-xs font-bold text-white" title="{{ $userName }}">
-                    {{ $initials }}
-                </span>
             </header>
 
             <main class="w-full px-4 py-6 md:px-10 md:py-8">
@@ -391,7 +406,7 @@
                         {{ session('checkin_scan_success') ?? session('success') }}
                     </div>
                 @endif
-                @if ($errors->any())
+                @if ($errors->any() && ! session('checkin_quota_rejected') && ! session('checkin_qr_mismatch'))
                     <div class="mb-5 rounded-xl bg-[#fff0ef] px-4 py-3 text-sm font-medium text-[#ab3333]" role="alert">
                         {{ $errors->first() }}
                     </div>
@@ -432,19 +447,91 @@
             document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
         })();
 
-        // Stepper +/- and Quick-Pick guest chips (event-delegated so live DOM refresh preserves behavior)
+        // Stepper +/-, Quick-Pick batch chips, Live batch calculation & constraint validation
         (() => {
+            const syncBatchPreview = (form, overflowAttempted = false) => {
+                if (!form) return;
+                const input = form.querySelector('input[name="guest_count_arrived"]');
+                if (!input) return;
+
+                const min = Number(input.min || 1);
+                const max = Number(input.max || form.dataset.remainingQuota || 50);
+                const arrivedSoFar = Number(form.dataset.arrivedSoFar || 0);
+                const totalQuota = Number(form.dataset.totalQuota || 0);
+                const rawVal = Number(input.value);
+                const alertEl = form.querySelector('#checkin-overflow-alert');
+                const nowEl = form.querySelector('[data-calc-now]');
+                const totalEl = form.querySelector('[data-calc-total]');
+                const remEl = form.querySelector('[data-calc-rem]');
+
+                const showOverflow = overflowAttempted || (input.value !== '' && rawVal > max);
+                if (alertEl) {
+                    if (showOverflow) {
+                        const alertText = alertEl.querySelector('[data-overflow-msg]');
+                        if (alertText) {
+                            alertText.textContent = overflowAttempted
+                                ? `Sisa kuota reservasi tinggal ${max} orang. Tamu di luar kuota reservasi arahkan ke pemesanan biasa (walk-in).`
+                                : `Jumlah ${rawVal} orang melebihi sisa kuota (${max} orang). Kelebihan ${Math.max(1, rawVal - max)} orang silakan arahkan ke pemesanan biasa (walk-in).`;
+                        }
+                        alertEl.hidden = false;
+                    } else {
+                        alertEl.hidden = true;
+                    }
+                }
+
+                const effective = Number.isFinite(rawVal) && rawVal >= min ? Math.min(rawVal, max) : 0;
+                if (nowEl) nowEl.textContent = String(effective);
+                if (totalEl) totalEl.textContent = String(arrivedSoFar + effective);
+                if (remEl) remEl.textContent = String(Math.max(0, max - effective));
+                if (totalQuota > 0 && totalEl?.dataset) {
+                    totalEl.dataset.totalQuota = String(totalQuota);
+                }
+            };
+
+            const validateBatchInput = (input, updateOverflowBanner = true) => {
+                if (!input) return true;
+                const form = input.closest('form');
+                const min = Number(input.min || 1);
+                const max = Number(input.max || 50);
+                const val = Number(input.value);
+
+                if (input.value === '' || !Number.isInteger(val) || val < min) {
+                    input.setCustomValidity(`Masukkan jumlah orang kloter ini minimal ${min} orang.`);
+                    input.setAttribute('aria-invalid', 'true');
+                    if (updateOverflowBanner) syncBatchPreview(form, false);
+                    return false;
+                }
+
+                if (val > max) {
+                    input.setCustomValidity(`Melebihi sisa kuota reservasi (${max} orang). Kelebihan tamu arahkan ke pemesanan biasa (walk-in).`);
+                    input.setAttribute('aria-invalid', 'true');
+                    if (updateOverflowBanner) syncBatchPreview(form, false);
+                    return false;
+                }
+
+                input.setCustomValidity('');
+                input.removeAttribute('aria-invalid');
+                if (updateOverflowBanner) syncBatchPreview(form, false);
+                return true;
+            };
+
             document.addEventListener('click', (e) => {
                 const decBtn = e.target.closest?.('[data-step-dec]');
                 const incBtn = e.target.closest?.('[data-step-inc]');
                 if (decBtn || incBtn) {
                     const wrap = (decBtn || incBtn).closest('[data-stepper]');
+                    const form = (decBtn || incBtn).closest('form');
                     const input = wrap?.querySelector('input[type="number"]');
                     if (!input) return;
                     const min = Number(input.min || 1);
                     const max = Number(input.max || 50);
-                    const next = Number(input.value || min) + (incBtn ? 1 : -1);
+                    const current = Number(input.value || min);
+                    const hitLimit = Boolean(incBtn && current >= max);
+                    const next = current + (incBtn ? 1 : -1);
                     input.value = String(Math.min(max, Math.max(min, next)));
+                    input.dataset.edited = '1';
+                    validateBatchInput(input, false);
+                    syncBatchPreview(form, hitLimit);
                     return;
                 }
 
@@ -457,11 +544,50 @@
                     const max = Number(input.max || 50);
                     const val = Number(quickBtn.getAttribute('data-checkin-qty') || min);
                     input.value = String(Math.min(max, Math.max(min, val)));
+                    input.dataset.edited = '1';
+                    validateBatchInput(input, true);
+                }
+            });
+
+            document.addEventListener('input', (e) => {
+                const input = e.target.closest?.('#batch-checkin-form input[name="guest_count_arrived"]');
+                if (!input) return;
+                input.dataset.edited = '1';
+                const min = Number(input.min || 1);
+                const max = Number(input.max || 50);
+                const val = Number(input.value);
+                if (Number.isInteger(val) && val >= min && val <= max) {
+                    input.setCustomValidity('');
+                    input.removeAttribute('aria-invalid');
+                }
+                syncBatchPreview(input.closest('form'), false);
+            });
+
+            document.addEventListener('focusout', (e) => {
+                const input = e.target.closest?.('#batch-checkin-form input[name="guest_count_arrived"]');
+                if (!input || input.dataset.edited !== '1') return;
+                validateBatchInput(input, true);
+            });
+
+            document.addEventListener('submit', (e) => {
+                const form = e.target.closest?.('#batch-checkin-form');
+                if (!form) return;
+                const input = form.querySelector('input[name="guest_count_arrived"]');
+                if (!validateBatchInput(input, true)) {
+                    e.preventDefault();
+                    input?.focus();
+                    input?.reportValidity();
+                    return;
+                }
+                const submitBtn = form.querySelector('button[type="submit"]');
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Menyimpan kloter...';
                 }
             });
         })();
 
-        // Interactive Kedatangan berikutnya -> Catat kedatangan sync on Cashier Dashboard
+        // Interactive Kedatangan berikutnya -> Ringkasan Kloter & Verifikasi QR sync on Cashier Dashboard
         (() => {
             const esc = (str) => String(str ?? '')
                 .replace(/&/g, '&amp;')
@@ -470,10 +596,9 @@
                 .replace(/"/g, '&quot;');
 
             const getCsrfToken = () => {
-                const existing = document.querySelector('#qc-body input[name="_token"]')?.value
+                return document.querySelector('#qc-body input[name="_token"]')?.value
                     || document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
                     || '';
-                return existing;
             };
 
             const selectArrivalRow = (row) => {
@@ -497,11 +622,17 @@
                 const body = document.getElementById('qc-body');
                 const cancelLink = document.getElementById('qc-cancel-link');
 
+                const arrived = Number(data.arrived_count || 0);
+                const guestCount = Number(data.guest_count || 0);
+                const remaining = Math.max(0, guestCount - arrived);
+                const pct = guestCount > 0 ? Math.min(100, Math.round((arrived / guestCount) * 100)) : 0;
+
                 if (sub) {
-                    sub.textContent = `${data.customer_name} • ${data.code} (${data.arrived_count}/${data.guest_count})`;
+                    sub.textContent = `${data.customer_name} • ${data.code} (${arrived}/${guestCount})`;
                 }
                 if (tableLine) {
                     tableLine.textContent = `${data.table_text} • ${data.schedule}`;
+                    tableLine.hidden = false;
                 }
                 if (notesWrap && notesText) {
                     if (data.notes) {
@@ -518,40 +649,53 @@
 
                 if (body) {
                     const csrf = esc(getCsrfToken());
+                    const progressHtml = `
+                        <div class="mt-3 rounded-xl border border-slate-100 bg-[#f8fafc] px-3.5 py-3">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-slate-500">${isEn ? 'Arrived' : 'Sudah masuk'}</span>
+                                <strong class="text-[#14123f] tabular-nums">${arrived} / ${guestCount} ${isEn ? 'guests' : 'orang'}</strong>
+                            </div>
+                            <div class="cashier-progress-track mt-2" style="height:7px;">
+                                <div class="cashier-progress-bar" style="width:${pct}%;"></div>
+                            </div>
+                            <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+                                <span>${isEn ? 'Remaining quota' : 'Sisa kuota'}</span>
+                                <strong class="${remaining > 0 ? 'text-[#21265d]' : 'text-[#147a4f]'}">${remaining} ${isEn ? 'guests' : 'orang'}</strong>
+                            </div>
+                        </div>
+                    `;
+
                     if (data.can_checkin) {
-                        const rem = Number(data.remaining || 1);
-                        const quickTwo = rem >= 2
-                            ? `<button type="button" data-checkin-qty="2" class="cashier-quick-chip">+2</button>`
-                            : '';
+                        const verifyLabel = `${data.customer_name} (${data.code} · Sisa ${remaining}/${guestCount} org)`;
                         body.innerHTML = `
-                            <form method="POST" action="${esc(data.checkin_url)}" class="mt-4">
-                                <input type="hidden" name="_token" value="${csrf}">
-                                <div class="flex flex-wrap items-end justify-between gap-3">
-                                    <div>
-                                        <p style="margin:0;font-size:13px;color:var(--text-muted);">${isEn ? 'Guests arrived' : 'Tamu hadir'}</p>
-                                        <p style="margin:2px 0 0;font-size:27px;line-height:1.15;font-weight:600;color:var(--text-ink);">${Number(data.arrived_count || 0)}</p>
-                                    </div>
-                                    <div class="flex items-center gap-2" data-stepper>
-                                        <button type="button" data-step-dec aria-label="${isEn ? 'Decrease' : 'Kurangi'}" class="cashier-step-btn is-minus" style="width:38px;height:38px;">−</button>
-                                        <input type="number" name="guest_count_arrived" min="1" max="${rem}" value="${rem}" required class="cashier-input cashier-step-input" style="width:52px !important;min-height:38px !important;">
-                                        <button type="button" data-step-inc aria-label="${isEn ? 'Increase' : 'Tambah'}" class="cashier-step-btn is-plus" style="width:38px;height:38px;">+</button>
-                                        <button type="submit" class="cashier-btn cashier-btn-primary" style="min-height:38px;padding:0 16px;">${isEn ? 'Save' : 'Simpan'}</button>
-                                    </div>
-                                </div>
-                                <div class="cashier-quick-picks mt-2.5">
-                                    <button type="button" data-checkin-qty="1" class="cashier-quick-chip">+1</button>
-                                    ${quickTwo}
-                                    <button type="button" data-checkin-qty="${rem}" class="cashier-quick-chip">${isEn ? 'All' : 'Semua'} (${rem})</button>
-                                </div>
-                            </form>
+                            ${progressHtml}
+                            <p class="mt-2.5 text-[11.5px] leading-snug text-slate-500">
+                                ${isEn ? 'Every arriving batch must scan the reservation QR before recording attendance.' : 'Setiap kloter tamu yang tiba wajib memindai QR reservasi terlebih dahulu.'}
+                            </p>
+                            <div class="mt-3 flex flex-col gap-2">
+                                <button type="button"
+                                        data-open-qr-scanner
+                                        data-verify-reservation-id="${esc(data.id)}"
+                                        data-verify-reservation-label="${esc(verifyLabel)}"
+                                        class="cashier-btn cashier-btn-primary" style="width:100%;">
+                                    ${isEn ? 'Scan Batch QR' : 'Pindai QR Rombongan'}
+                                </button>
+                                <a href="${esc(data.detail_url || '#')}" class="cashier-btn cashier-btn-outline cashier-btn-sm" style="width:100%;">
+                                    ${isEn ? 'Open Reservation Detail →' : 'Buka Detail Reservasi →'}
+                                </a>
+                            </div>
                         `;
-                    } else if (data.status === 'checked_in') {
+                    } else if (data.status === 'checked_in' || (guestCount > 0 && arrived >= guestCount)) {
                         body.innerHTML = `
-                            <div class="mt-4 space-y-2.5">
-                                <span class="cashier-pill is-green">${isEn ? 'All guests checked in' : 'Seluruh tamu sudah check-in'} (${Number(data.arrived_count)}/${Number(data.guest_count)})</span>
+                            ${progressHtml}
+                            <div class="mt-3 space-y-2.5">
+                                <div class="rounded-lg border border-emerald-200 bg-[#e3f5eb] px-3 py-2 text-xs font-medium text-[#147a4f]">
+                                    ${isEn ? 'Quota Full' : 'Kuota Penuh'} (${arrived}/${guestCount} ${isEn ? 'arrived' : 'hadir'}) — ${isEn ? 'Direct extra guests to regular walk-in booking.' : 'Tamu ekstra arahkan ke pemesanan biasa.'}
+                                </div>
+                                ${data.outlet_url ? `<a href="${esc(data.outlet_url)}" target="_blank" rel="noopener" class="cashier-btn cashier-btn-outline cashier-btn-sm" style="width:100%;">${isEn ? 'Open Walk-in Booking ↗' : 'Buka Pemesanan Biasa ↗'}</a>` : ''}
                                 <form method="POST" action="${esc(data.complete_url)}">
                                     <input type="hidden" name="_token" value="${csrf}">
-                                    <button type="submit" class="cashier-btn cashier-btn-outline cashier-btn-sm" style="width:100%;">
+                                    <button type="submit" class="cashier-btn cashier-btn-primary cashier-btn-sm" style="width:100%;">
                                         ${isEn ? 'Mark visit completed ✓' : 'Tandai kunjungan selesai ✓'}
                                     </button>
                                 </form>
@@ -559,13 +703,18 @@
                         `;
                     } else if (data.status === 'completed') {
                         body.innerHTML = `
-                            <div class="mt-4">
-                                <span class="cashier-pill is-green">${isEn ? 'Visit completed' : 'Kunjungan selesai'} (${Number(data.arrived_count)}/${Number(data.guest_count)})</span>
+                            ${progressHtml}
+                            <div class="mt-3">
+                                <span class="cashier-pill is-green">${isEn ? 'Visit completed' : 'Kunjungan selesai'} (${arrived}/${guestCount})</span>
                             </div>
                         `;
                     } else {
                         body.innerHTML = `
-                            <p class="cashier-card-sub mt-3">${isEn ? 'Waiting for Finance verification or not eligible for check-in yet.' : 'Untuk reservasi rombongan atau menunggu verifikasi Finance.'}</p>
+                            ${progressHtml}
+                            <p class="cashier-card-sub mt-3">${isEn ? 'Waiting for Finance verification or not eligible for check-in yet.' : 'Menunggu verifikasi Finance atau belum memenuhi syarat check-in.'}</p>
+                            <a href="${esc(data.detail_url || '#')}" class="cashier-btn cashier-btn-outline cashier-btn-sm mt-3" style="width:100%;">
+                                ${isEn ? 'Open Reservation Detail →' : 'Buka Detail Reservasi →'}
+                            </a>
                         `;
                     }
                 }
@@ -592,7 +741,7 @@
             });
         })();
 
-        // Modal QR Scanner (Tablet & HP Live Camera + Photo Capture + Code Input)
+        // Native <dialog> Modal QR Scanner (Tablet & HP Live Camera + Photo Capture + Code Input)
         (() => {
             const modal = document.getElementById('cashier-qr-modal');
             if (!modal) return;
@@ -607,6 +756,8 @@
             const statusText = document.getElementById('qr-modal-camera-status');
             const feedback = document.getElementById('qr-modal-feedback');
             const tokenInput = document.getElementById('qr-modal-token-input');
+            const expectedIdInput = document.getElementById('qr-modal-expected-id');
+            const expectedBanner = document.getElementById('qr-modal-expected-banner');
             const scanForm = document.getElementById('cashier-modal-scan-form');
             const pasteBtn = document.getElementById('qr-modal-paste');
 
@@ -639,9 +790,23 @@
             };
 
             const closeModal = () => {
-                stopCamera();
-                modal.hidden = true;
+                if (modal.open) modal.close();
             };
+
+            modal.addEventListener('close', () => {
+                stopCamera();
+                modal.returnValue = '';
+            });
+
+            if (!('closedBy' in HTMLDialogElement.prototype)) {
+                const outside = (e, d) => {
+                    const r = d.getBoundingClientRect();
+                    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                };
+                let pressedOutside = false;
+                modal.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, modal); });
+                modal.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, modal)) modal.close(); });
+            }
 
             const ensureDecoderAvailable = () => {
                 if (barcodeDetector || typeof window.jsQR === 'function') return true;
@@ -723,15 +888,35 @@
             };
 
             document.addEventListener('click', (e) => {
-                if (!e.target.closest?.('[data-open-qr-scanner]')) return;
+                const btn = e.target.closest?.('[data-open-qr-scanner]');
+                if (!btn) return;
                 hideFeedback();
-                modal.hidden = false;
+                const verifyId = btn.getAttribute('data-verify-reservation-id') || '';
+                const verifyLabel = btn.getAttribute('data-verify-reservation-label') || '';
+                if (expectedIdInput) expectedIdInput.value = verifyId;
+                if (expectedBanner) {
+                    if (verifyId && verifyLabel) {
+                        expectedBanner.textContent = '';
+                        const strong = document.createElement('strong');
+                        strong.textContent = 'Verifikasi Rombongan: ';
+                        const nameNode = document.createTextNode(verifyLabel);
+                        const br = document.createElement('br');
+                        const hint = document.createElement('span');
+                        hint.style.color = '#64748b';
+                        hint.textContent = 'Pastikan QR yang dipindai milik reservasi ini.';
+                        expectedBanner.append(strong, nameNode, br, hint);
+                        expectedBanner.hidden = false;
+                    } else {
+                        expectedBanner.hidden = true;
+                        expectedBanner.textContent = '';
+                    }
+                }
+                if (tokenInput) tokenInput.value = '';
+                if (!modal.open) modal.showModal();
                 startCamera();
             });
 
             closeBtn?.addEventListener('click', closeModal);
-            modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-            document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
 
             startBtn?.addEventListener('click', startCamera);
             stopBtn?.addEventListener('click', stopCamera);

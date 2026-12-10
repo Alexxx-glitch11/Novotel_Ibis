@@ -73,8 +73,9 @@ class ReservationController extends Controller
             ->withQueryString();
 
         $lastUpdated = (clone $base)->max('updated_at');
-        $dateLabel = $filters['date'] !== ''
-            ? Carbon::parse($filters['date'])->locale(app()->getLocale())->translatedFormat('d F Y')
+        $dateStart = $filters['from'] ?: $filters['to'];
+        $dateLabel = $dateStart !== ''
+            ? Carbon::parse($dateStart)->locale(app()->getLocale())->translatedFormat('d M Y') . ($filters['to'] !== '' && $filters['to'] !== $dateStart ? ' – ' . Carbon::parse($filters['to'])->locale(app()->getLocale())->translatedFormat('d M Y') : '')
             : (app()->getLocale() === 'en' ? 'Today & upcoming' : 'Hari ini & mendatang');
 
         return view('manager.reservations.index', [
@@ -134,7 +135,7 @@ class ReservationController extends Controller
                 __('manager.res_col_guests'),
                 __('manager.res_col_payment'),
                 __('manager.res_col_status'),
-            ]);
+            ], ';');
 
             foreach ($rows as $reservation) {
                 fputcsv($stream, array_map($this->safeCsvValue(...), [
@@ -144,11 +145,11 @@ class ReservationController extends Controller
                     (string) $reservation->guest_count,
                     $reservation->latestPayment ? __('manager.pay_status_' . $reservation->latestPayment->payment_status) : __('manager.res_no_payment'),
                     __('manager.res_status_' . $reservation->reservation_status),
-                ]));
+                ]), ';');
             }
 
             fclose($stream);
-        }, 'reservasi-manager-' . ($filters['date'] ?: now()->toDateString()) . '.csv', [
+        }, 'reservasi-manager-' . ($filters['from'] ? $filters['from'] . '-' . ($filters['to'] ?: $filters['from']) : now(config('reservation.timezone', 'Asia/Jakarta'))->toDateString()) . '.csv', [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
     }
@@ -157,6 +158,8 @@ class ReservationController extends Controller
     {
         $filters = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
             'outlet' => ['nullable', 'regex:/^(all|[0-9]+)$/'],
             'status' => ['nullable', Rule::in(['all', ...self::STATUSES])],
             'q' => ['nullable', 'string', 'max:100'],
@@ -171,6 +174,8 @@ class ReservationController extends Controller
 
         return [
             'date' => $filters['date'] ?? '',
+            'from' => $filters['from'] ?? ($filters['date'] ?? ''),
+            'to' => $filters['to'] ?? ($filters['date'] ?? ''),
             'outlet' => $filters['outlet'] ?? 'all',
             'allowed_outlet_ids' => $allowedOutletIds,
             'status' => $filters['status'] ?? 'all',
@@ -184,8 +189,8 @@ class ReservationController extends Controller
         $today = now(config('reservation.timezone', 'Asia/Jakarta'))->toDateString();
 
         return Reservation::query()
-            ->when($filters['date'] !== '', fn (Builder $q) => $q->whereDate('reservation_date', $filters['date']))
-            ->when($filters['date'] === '', fn (Builder $q) => $q->whereDate('reservation_date', '>=', $today))
+            ->when($filters['from'] !== '' || $filters['to'] !== '', fn (Builder $q) => $q->whereBetween('reservation_date', [$filters['from'] ?: $filters['to'], $filters['to'] ?: $filters['from']]))
+            ->when($filters['from'] === '' && $filters['to'] === '', fn (Builder $q) => $q->whereDate('reservation_date', '>=', $today))
             ->when($filters['outlet'] !== 'all', fn (Builder $q) => $q->where('outlets_id', (int) $filters['outlet']))
             ->when($filters['outlet'] === 'all' && $filters['allowed_outlet_ids'] !== null, fn (Builder $q) => $q->whereIn('outlets_id', $filters['allowed_outlet_ids']))
             ->when($filters['outlet'] === 'all' && $filters['allowed_outlet_ids'] === null && $activeOutletIds !== [], fn (Builder $q) => $q->whereIn('outlets_id', $activeOutletIds));

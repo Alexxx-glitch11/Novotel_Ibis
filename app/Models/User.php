@@ -37,6 +37,7 @@ class User extends Authenticatable
         'email',
         'password',
         'phone_number',
+        'avatar_path',
         'is_active',
     ];
 
@@ -97,5 +98,10 @@ class User extends Authenticatable
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class, 'users_id', 'users_id');
+    }
+
+    public function getAvatarUrlAttribute(): ?string
+    {
+        return $this->avatar_path ? asset('storage/' . ltrim($this->avatar_path, '/')) : null;
     }
 }

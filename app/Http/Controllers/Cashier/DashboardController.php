@@ -10,11 +10,13 @@ use App\Models\CheckIn;
 use App\Models\Outlet;
 use App\Models\Reservation;
 use App\Services\OutletAccess;
+use App\Services\ReservationAvailability;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -56,7 +58,7 @@ class DashboardController extends Controller
         $upcomingReservations = $arrivalsQuery->limit(8)->get();
 
         $recentHistory = $this->applyHistoryFilters(
-            $this->historyBaseQuery($request, $outletAccess, $outletId, false, ''),
+            $this->historyBaseQuery($request, $outletAccess, $outletId, '', ''),
             'all',
             '',
         )->limit(6)->get();
@@ -156,8 +158,12 @@ class DashboardController extends Controller
         ));
     }
 
-    public function showReservation(Request $request, Reservation $reservation, OutletAccess $outletAccess): View
-    {
+    public function showReservation(
+        Request $request,
+        Reservation $reservation,
+        OutletAccess $outletAccess,
+        ReservationAvailability $availability,
+    ): View {
         $outletAccess->assertCanAccess($request->user(), (int) $reservation->outlets_id);
 
         $reservation->load([
@@ -174,7 +180,41 @@ class DashboardController extends Controller
         $outletId = $this->resolveOutletId($request, $outletAccess);
         $eventTotal = max(0.0, round((float) $reservation->subtotal - (float) $reservation->items->sum('line_total'), 2));
 
-        return view('cashier.reservation-show', compact('reservation', 'eventTotal', 'outletId'));
+        $assignableTables = $reservation->reservation_date
+            ? $availability->unoccupiedTables(
+                (int) $reservation->outlets_id,
+                null,
+                $reservation->reservation_date->toDateString(),
+                (string) $reservation->start_time,
+                (string) $reservation->end_time,
+                (int) $reservation->reservations_id,
+            )
+            : collect();
+        $assignableTablesByArea = $assignableTables
+            ->sortBy('table_code', SORT_NATURAL | SORT_FLAG_CASE)
+            ->groupBy(fn ($t) => $t->area?->name ?? 'Area');
+        $assignableAreas = Area::query()
+            ->where('outlets_id', (int) $reservation->outlets_id)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        $qrVerifiedForBatch = CheckInController::isQrVerifiedForBatch($request, (int) $reservation->reservations_id);
+        $assignedIds = $reservation->tables->pluck('tables_id')->map(fn ($id) => (int) $id)->all();
+        $walkInFreeTables = $assignableTables->whereNotIn('tables_id', $assignedIds)->values();
+        $walkInFreeTableCount = $walkInFreeTables->count();
+        $walkInFreeSeatCount = (int) $walkInFreeTables->sum('capacity');
+
+        return view('cashier.reservation-show', compact(
+            'reservation',
+            'eventTotal',
+            'outletId',
+            'assignableTablesByArea',
+            'assignableAreas',
+            'qrVerifiedForBatch',
+            'walkInFreeTableCount',
+            'walkInFreeSeatCount',
+        ));
     }
 
     public function qr(Request $request, OutletAccess $outletAccess): View
@@ -188,17 +228,17 @@ class DashboardController extends Controller
         $tz = config('reservation.timezone', 'Asia/Jakarta');
         $today = now($tz)->toDateString();
 
-        [$date, $hasExactDate, $status, $search] = $this->historyFilters($request);
+        [$from, $to, $hasDateRange, $status, $search] = $this->historyFilters($request);
 
-        $scopedReservations = fn (): Builder => $this->historyBaseQuery($request, $outletAccess, $outletId, $hasExactDate, $date);
+        $scopedReservations = fn (): Builder => $this->historyBaseQuery($request, $outletAccess, $outletId, $from, $to);
 
-        $checkinRelationBase = CheckIn::query()->whereHas('reservation', function (Builder $q) use ($request, $outletAccess, $outletId, $hasExactDate, $date): void {
+        $checkinRelationBase = CheckIn::query()->whereHas('reservation', function (Builder $q) use ($request, $outletAccess, $outletId, $hasDateRange, $from, $to): void {
             $outletAccess->scope($q, $request->user());
             if ($outletId !== null) {
                 $q->where('outlets_id', $outletId);
             }
-            if ($hasExactDate) {
-                $q->whereDate('reservation_date', $date);
+            if ($hasDateRange) {
+                $q->whereBetween('reservation_date', [$from ?: $to, $to ?: $from]);
             }
         });
 
@@ -229,13 +269,16 @@ class DashboardController extends Controller
             : collect();
 
         $activeOutlet = $this->activeOutletModel($request, $outletAccess, $outletId);
-        $dateLabel = $hasExactDate ? Carbon::parse($date)->locale(app()->getLocale())->translatedFormat('d M Y') : 'Semua tanggal';
+        $dateLabel = $hasDateRange
+            ? Carbon::parse($from ?: $to)->locale(app()->getLocale())->translatedFormat('d M Y') . (($to !== '' && $to !== $from) ? ' – ' . Carbon::parse($to)->locale(app()->getLocale())->translatedFormat('d M Y') : '')
+            : (app()->getLocale() === 'en' ? 'All dates' : 'Semua tanggal');
 
         return view('cashier.history', compact(
             'metrics',
             'reservations',
             'statusLogsByReservation',
-            'date',
+            'from',
+            'to',
             'dateLabel',
             'status',
             'search',
@@ -247,15 +290,15 @@ class DashboardController extends Controller
     public function exportHistory(Request $request, OutletAccess $outletAccess): StreamedResponse
     {
         $outletId = $this->resolveOutletId($request, $outletAccess);
-        [$date, $hasExactDate, $status, $search] = $this->historyFilters($request);
+        [$from, $to, $hasDateRange, $status, $search] = $this->historyFilters($request);
 
         $rows = $this->applyHistoryFilters(
-            $this->historyBaseQuery($request, $outletAccess, $outletId, $hasExactDate, $date),
+            $this->historyBaseQuery($request, $outletAccess, $outletId, $from, $to),
             $status,
             $search,
         )->lazy(200);
 
-        $filename = 'riwayat-kasir-rrms-' . now('Asia/Jakarta')->format('Ymd-His') . '.csv';
+        $filename = 'riwayat-kasir-rrms-' . ($hasDateRange ? ($from ?: $to) . '-' . ($to ?: $from) : now('Asia/Jakarta')->format('Ymd-His')) . '.csv';
 
         return response()->streamDownload(function () use ($rows): void {
             $stream = fopen('php://output', 'w');
@@ -273,7 +316,7 @@ class DashboardController extends Controller
                 'Waktu Check-in Terakhir',
                 'Diverifikasi Finance',
                 'Catatan Check-in',
-            ]);
+            ], ';');
 
             foreach ($rows as $row) {
                 $arrived = (int) ($row->checkIns->max('cumulative_guest_count') ?? 0);
@@ -295,21 +338,23 @@ class DashboardController extends Controller
                     $lastCheckIn?->checked_in_at?->format('Y-m-d H:i') ?? '—',
                     $row->latestPayment?->verifiedBy?->name ?? '—',
                     $notes !== '' ? $notes : '—',
-                ]));
+                ]), ';');
             }
 
             fclose($stream);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    /** @return array{0: string, 1: bool, 2: string, 3: string} */
+    /** @return array{0: string, 1: string, 2: bool, 3: string, 4: string} */
     private function historyFilters(Request $request): array
     {
-        $date = trim((string) $request->query('date', ''));
-        $hasExactDate = $date !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1;
-        if (! $hasExactDate) {
-            $date = '';
-        }
+        $filters = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
+        ]);
+        $from = $filters['from'] ?? '';
+        $to = $filters['to'] ?? '';
+        $hasDateRange = $from !== '' || $to !== '';
 
         $status = (string) $request->query('status', 'all');
         $search = trim((string) $request->query('q', ''));
@@ -317,15 +362,15 @@ class DashboardController extends Controller
             $search = trim((string) $request->query('lookup', ''));
         }
 
-        return [$date, $hasExactDate, $status, $search];
+        return [$from, $to, $hasDateRange, $status, $search];
     }
 
     private function historyBaseQuery(
         Request $request,
         OutletAccess $outletAccess,
         ?int $outletId,
-        bool $hasExactDate,
-        string $date,
+        string $from,
+        string $to,
     ): Builder {
         return $this->scopedReservationQuery($request, $outletAccess, $outletId)
             ->where(function (Builder $q): void {
@@ -337,7 +382,7 @@ class DashboardController extends Controller
                             ->whereHas('latestPayment', fn (Builder $p) => $p->where('payment_status', 'paid'));
                     });
             })
-            ->when($hasExactDate, fn (Builder $q) => $q->whereDate('reservation_date', $date));
+            ->when($from !== '' || $to !== '', fn (Builder $q) => $q->whereBetween('reservation_date', [$from ?: $to, $to ?: $from]));
     }
 
     private function applyHistoryFilters(Builder $query, string $status, string $search): Builder
@@ -376,41 +421,111 @@ class DashboardController extends Controller
     public function cancellations(Request $request, OutletAccess $outletAccess): View
     {
         $outletId = $this->resolveOutletId($request, $outletAccess);
-        $queryText = trim((string) $request->query('q', ''));
-        $selectedReservation = null;
-
-        if ($request->filled('reservation')) {
-            $selectedReservation = $this->scopedReservationQuery($request, $outletAccess, $outletId)
-                ->with(['outlet', 'tables.area', 'latestPayment', 'cancellationRequests.reviewedBy'])
-                ->whereKey($request->integer('reservation'))
-                ->first();
-        } elseif ($queryText !== '') {
-            $selectedReservation = $this->scopedReservationQuery($request, $outletAccess, $outletId)
-                ->with(['outlet', 'tables.area', 'latestPayment', 'cancellationRequests.reviewedBy'])
-                ->where(function (Builder $q) use ($queryText): void {
-                    $q->whereRaw('LOWER(reservation_code) = ?', [mb_strtolower($queryText)])
-                        ->orWhere('reservation_code', 'like', "%{$queryText}%")
-                        ->orWhere('customer_name', 'like', "%{$queryText}%");
-                })
-                ->orderByDesc('created_at')
-                ->orderByDesc('reservations_id')
-                ->first();
+        $user = $request->user();
+        $allowedOutletIds = null;
+        if (! $outletAccess->isGlobal($user)) {
+            $allowedOutletIds = $outletAccess->outletIds($user);
         }
 
-        if (! $selectedReservation && $queryText === '' && ! $request->filled('reservation')) {
-            $selectedReservation = $this->scopedReservationQuery($request, $outletAccess, $outletId)
-                ->with(['outlet', 'tables.area', 'latestPayment', 'cancellationRequests.reviewedBy'])
-                ->whereIn('reservation_status', ['confirmed', 'partially_arrived', 'pending_payment'])
-                ->orderByDesc('created_at')
-                ->orderByDesc('reservations_id')
-                ->first();
+        $statusFilter = (string) $request->query('status', 'pending');
+        $queryText = trim((string) $request->query('q', ''));
+        $action = (string) $request->query('action', '');
+
+        // Base query untuk daftar permintaan pembatalan
+        $baseCancellationQuery = CancellationRequest::with([
+            'reservation.outlet',
+            'reservation.tables.area',
+            'reservation.latestPayment',
+            'reviewedBy',
+        ]);
+
+        if ($allowedOutletIds !== null) {
+            $baseCancellationQuery->whereHas('reservation', fn ($q) => $q->whereIn('outlets_id', $allowedOutletIds));
+        }
+
+        if ($outletId) {
+            $baseCancellationQuery->whereHas('reservation', fn ($q) => $q->where('outlets_id', $outletId));
+        }
+
+        // Hitung badge total per status untuk navigasi tab
+        $pendingCount = (clone $baseCancellationQuery)->where('status', 'pending')->count();
+        $approvedCount = (clone $baseCancellationQuery)->where('status', 'approved')->count();
+        $rejectedCount = (clone $baseCancellationQuery)->where('status', 'rejected')->count();
+        $allCount = (clone $baseCancellationQuery)->count();
+
+        // Ambil daftar yang difilter
+        $cancellationsQuery = clone $baseCancellationQuery;
+        if (in_array($statusFilter, ['pending', 'approved', 'rejected'], true)) {
+            $cancellationsQuery->where('status', $statusFilter);
+        }
+        $cancellations = $cancellationsQuery->latest('created_at')->latest('cancellation_requests_id')->get();
+
+        // Tentukan mode: ajukan baru (create) atau lihat detail (detail)
+        $isCreateMode = $action === 'new'
+            || $request->filled('reservation')
+            || ($queryText !== '' && ! $request->filled('selected'));
+
+        // Item terpilih
+        $selectedId = (int) $request->query('selected', 0);
+        $selectedRequest = null;
+        if (! $isCreateMode) {
+            $selectedRequest = $cancellations->firstWhere('cancellation_requests_id', $selectedId)
+                ?? $cancellations->first();
+
+            // Jika user memilih item spesifik tapi status filternya beda, cari langsung
+            if (! $selectedRequest && $selectedId > 0) {
+                $selectedRequest = (clone $baseCancellationQuery)->whereKey($selectedId)->first();
+            }
+
+            // Jika daftar kosong dan tidak ada item terpilih, otomatis alihkan ke mode buat
+            if (! $selectedRequest && $cancellations->isEmpty() && ! $request->filled('status')) {
+                $isCreateMode = true;
+            }
+        }
+
+        // Reservasi target untuk pengajuan baru
+        $selectedReservation = null;
+        if ($isCreateMode) {
+            if ($request->filled('reservation')) {
+                $selectedReservation = $this->scopedReservationQuery($request, $outletAccess, $outletId)
+                    ->with(['outlet', 'tables.area', 'latestPayment', 'cancellationRequests.reviewedBy'])
+                    ->whereKey($request->integer('reservation'))
+                    ->first();
+            } elseif ($queryText !== '') {
+                $selectedReservation = $this->scopedReservationQuery($request, $outletAccess, $outletId)
+                    ->with(['outlet', 'tables.area', 'latestPayment', 'cancellationRequests.reviewedBy'])
+                    ->where(function (Builder $q) use ($queryText): void {
+                        $q->whereRaw('LOWER(reservation_code) = ?', [mb_strtolower($queryText)])
+                            ->orWhere('reservation_code', 'like', "%{$queryText}%")
+                            ->orWhere('customer_name', 'like', "%{$queryText}%");
+                    })
+                    ->orderByDesc('created_at')
+                    ->orderByDesc('reservations_id')
+                    ->first();
+            }
         }
 
         $searchInput = $queryText !== ''
             ? $queryText
             : ($selectedReservation ? ($selectedReservation->reservation_code . ' • ' . $selectedReservation->customer_name) : '');
 
-        return view('cashier.cancellations', compact('selectedReservation', 'searchInput', 'queryText', 'outletId'));
+        $activeOutlet = $outletId ? Outlet::find($outletId) : null;
+
+        return view('cashier.cancellations', compact(
+            'cancellations',
+            'selectedRequest',
+            'selectedReservation',
+            'isCreateMode',
+            'statusFilter',
+            'pendingCount',
+            'approvedCount',
+            'rejectedCount',
+            'allCount',
+            'searchInput',
+            'queryText',
+            'outletId',
+            'activeOutlet'
+        ));
     }
 
     public function storeCancellation(Request $request, OutletAccess $outletAccess): RedirectResponse
@@ -424,7 +539,7 @@ class DashboardController extends Controller
             'reason.required' => 'Alasan pembatalan wajib diisi.',
         ]);
 
-        $reservation = DB::transaction(function () use ($request, $outletAccess, $data): Reservation {
+        [$reservation, $cancellation] = DB::transaction(function () use ($request, $outletAccess, $data): array {
             $locked = Reservation::whereKey((int) $data['reservations_id'])
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -469,12 +584,12 @@ class DashboardController extends Controller
                 'user_agent' => $request->userAgent(),
             ]);
 
-            return $locked;
+            return [$locked, $cancellation];
         });
 
         return redirect()
             ->route('cashier.cancellations.index', array_filter([
-                'reservation' => $reservation->reservations_id,
+                'selected' => $cancellation->cancellation_requests_id,
                 'outlet' => $request->input('outlet'),
             ]))
             ->with('success', 'Permintaan pembatalan untuk ' . $reservation->reservation_code . ' telah dikirim ke Manager.');

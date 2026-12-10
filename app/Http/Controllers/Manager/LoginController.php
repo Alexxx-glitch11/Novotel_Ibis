@@ -18,8 +18,8 @@ class LoginController extends Controller
 
         return view('auth.portal-login', [
             'portal' => 'manager',
-            'title' => 'Masuk Manager',
-            'subtitle' => 'Masuk dengan akun Manager untuk mengelola reservasi, tarif, dan pembatalan.',
+            'title' => __('portal.login_manager_title'),
+            'subtitle' => __('portal.login_manager_subtitle'),
             'action' => route('manager.login.store'),
         ]);
     }
@@ -33,7 +33,7 @@ class LoginController extends Controller
         $credentials['is_active'] = true;
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
-            return back()->withErrors(['email' => 'Email atau kata sandi tidak sesuai.'])->onlyInput('email');
+            return back()->withErrors(['email' => __('portal.invalid_login')])->onlyInput('email');
         }
 
         $request->session()->regenerate();
@@ -42,7 +42,7 @@ class LoginController extends Controller
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return back()->withErrors(['email' => 'Akun ini tidak memiliki akses Manager.'])->onlyInput('email');
+            return back()->withErrors(['email' => __('portal.role_access_denied', ['role' => __('portal.manager_role')])])->onlyInput('email');
         }
 
         return redirect()->intended(route('manager.dashboard'));

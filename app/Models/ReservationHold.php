@@ -49,6 +49,7 @@ class ReservationHold extends Model
 
     public function tables(): BelongsToMany
     {
-        return $this->belongsToMany(Table::class, 'reservation_hold_items', 'reservation_holds_id', 'tables_id');
+        return $this->belongsToMany(Table::class, 'reservation_hold_items', 'reservation_holds_id', 'tables_id')
+            ->withPivot('booked_seats');
     }
 }

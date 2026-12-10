@@ -46,7 +46,7 @@ class MenuController extends Controller
 
         $this->audit($request, 'menu_item_created', 'menu_item', $item->menu_items_id, null, $this->snapshot($item));
 
-        return $this->backTo($item->outlets_id)->with('success', 'Menu berhasil ditambahkan.');
+        return $this->backTo($item->outlets_id)->with('success', __('manager.menu_created'));
     }
 
     public function update(Request $request, MenuItem $menuItem): RedirectResponse
@@ -62,7 +62,7 @@ class MenuController extends Controller
 
         $this->audit($request, 'menu_item_updated', 'menu_item', $menuItem->menu_items_id, $oldValues, $this->snapshot($menuItem));
 
-        return $this->backTo($menuItem->outlets_id)->with('success', 'Menu berhasil diperbarui.');
+        return $this->backTo($menuItem->outlets_id)->with('success', __('manager.menu_updated'));
     }
 
     public function storeCategory(Request $request): RedirectResponse
@@ -79,7 +79,7 @@ class MenuController extends Controller
         $category = MenuCategory::create($data + ['is_active' => true]);
         $this->audit($request, 'menu_category_created', 'menu_category', $category->menu_categories_id, null, $category->only(['outlets_id', 'name', 'is_active']));
 
-        return $this->backTo($category->outlets_id)->with('success', 'Kategori berhasil ditambahkan.');
+        return $this->backTo($category->outlets_id)->with('success', __('manager.category_created'));
     }
 
     private function validated(Request $request, ?MenuItem $menuItem = null): array

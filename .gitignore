@@ -25,3 +25,16 @@ yarn-error.log
 # Local dependency backups
 composer.json.backup
 composer.lock.backup
+
+# Local database exports/backups may contain customer or staff data.
+/database_backup_staging.sql
+
+# Machine-local guidance and unverified CA material are not application source.
+/.agents/
+/certs/isrgrootx1.pem
+
+# Private demo uploads must never be committed.
+/docker/storage-seed/private/
+
+# Local database snapshots may contain customer or account data; not needed at runtime.
+/database/seeders/snapshots/

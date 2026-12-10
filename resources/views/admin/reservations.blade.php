@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 
-@section('title', 'Reservasi')
+@section('title', __('portal.nav_reservations'))
 
 @section('content')
 @php
@@ -42,6 +42,7 @@
     .ar-camera video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#020617}
     .ar-camera-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;font-size:12px;background:#111827}
     .ar-list{padding:18px 22px 14px;margin-bottom:16px}
+    .ar-list .admin-table th,.ar-list .admin-table td{padding:11px 8px}
     .ar-row-selected td{background:#f5f7ff}
     .ar-detail-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 22px;margin-bottom:16px}
     .ar-detail-head h2{margin:2px 0 0;font-size:22px}
@@ -64,14 +65,19 @@
     @media(max-width:1100px){.ar-grid{grid-template-columns:1fr}.ar-dl{grid-template-columns:120px minmax(0,1fr)}}
 </style>
 
-<header class="admin-page-header">
-    <h1>Reservasi</h1>
-    <p>Satu halaman untuk mencari reservasi, memindai QR, dan melihat detail meja, menu/event, total harga, serta pendukung lainnya.</p>
-</header>
+<div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <header class="admin-page-header min-w-0 flex-1" style="margin-bottom:0;">
+        <h1>Reservasi</h1>
+        <p>Satu halaman untuk mencari reservasi, memindai QR, mengekspor laporan, dan melihat detail lengkap.</p>
+    </header>
+    <a href="{{ route('admin.reservations.export', request()->query()) }}" class="admin-button admin-outline shrink-0">
+        Ekspor CSV
+    </a>
+</div>
 
 <div class="admin-metrics">
-    @foreach ([['R', 'Total reservasi', $stats['total'], 'Sesuai filter aktif'], ['M', 'Menunggu pembayaran', $stats['waiting'], 'Belum diverifikasi Finance'], ['T', 'Terkonfirmasi', $stats['confirmed'], 'Paid, check-in, atau selesai'], ['B', 'Batal / tidak hadir', $stats['cancelled'], 'Dibatalkan, no-show, kedaluwarsa']] as [$icon, $label, $value, $note])
-        <article class="admin-card admin-metric"><span class="admin-metric-icon" translate="no">{{ $icon }}</span><div><div class="admin-muted">{{ $label }}</div><strong>{{ number_format($value) }}</strong><small>{{ $note }}</small></div></article>
+    @foreach ([['calendar', 'Total reservasi', $stats['total'], 'Sesuai filter aktif'], ['clock', 'Menunggu pembayaran', $stats['waiting'], 'Belum diverifikasi Finance'], ['check', 'Terkonfirmasi', $stats['confirmed'], 'Paid, check-in, atau selesai'], ['alert', 'Batal / tidak hadir', $stats['cancelled'], 'Dibatalkan, no-show, kedaluwarsa']] as [$icon, $label, $value, $note])
+        <article class="admin-card admin-metric"><span class="admin-metric-icon">@include('partials.backend-icon', ['name' => $icon, 'class' => 'size-[18px]'])</span><div><div class="admin-muted">{{ $label }}</div><strong>{{ number_format($value) }}</strong><small>{{ $note }}</small></div></article>
     @endforeach
 </div>
 
@@ -99,15 +105,16 @@
             </svg>
             <input type="search" name="q" value="{{ $search }}" class="ar-input" placeholder="Cari kode, nama, telepon, atau email tamu" aria-label="Cari kode, nama, telepon, atau email tamu">
         </div>
-        <input type="date" name="date" value="{{ $date }}" class="ar-input" aria-label="Tanggal reservasi">
+        <label class="text-[11px] font-medium text-slate-500">{{ __('admin.from_date') }}<input type="date" name="from" value="{{ $from }}" class="ar-input mt-1 block" aria-label="{{ __('admin.from_date') }}"></label>
+        <label class="text-[11px] font-medium text-slate-500">{{ __('admin.to_date') }}<input type="date" name="to" value="{{ $to }}" class="ar-input mt-1 block" aria-label="{{ __('admin.to_date') }}"></label>
         <select name="status" class="ar-select" aria-label="Filter status">
             <option value="all">Semua status</option>
             @foreach ($statuses as $s)
                 <option value="{{ $s }}" @selected($status === $s)>{{ $statusMeta($s)[0] }}</option>
             @endforeach
         </select>
-        <button type="submit" class="admin-button admin-primary">Terapkan</button>
-        @if ($search !== '' || $date !== '' || $status !== 'all')
+        <button type="submit" class="admin-button admin-primary">{{ __('admin.apply') }}</button>
+        @if ($search !== '' || $from !== '' || $to !== '' || $status !== 'all')
             <a href="{{ route('admin.reservations.index', array_filter(['outlet' => $outletId])) }}" class="admin-text-link">Reset</a>
         @endif
     </form>
@@ -116,11 +123,11 @@
 {{-- Daftar reservasi --}}
 <section class="admin-card ar-list">
     <div class="admin-section-heading">
-        <div><h2>Daftar reservasi</h2><p>{{ $reservations->total() }} reservasi • diurutkan dari terbaru • klik <strong>Detail</strong> untuk membuka rincian lengkap.</p></div>
+        <div><h2>{{ __('admin.reservation_list') }}</h2><p>{{ $reservations->total() }} reservasi • diurutkan dari terbaru • klik <strong>Detail</strong> untuk membuka rincian lengkap.</p></div>
     </div>
     <div class="admin-table-wrap">
-        <table class="admin-table" style="min-width:860px">
-            <thead><tr><th>KODE / TAMU</th><th>JADWAL</th><th>OUTLET &amp; MEJA</th><th>TAMU</th><th>STATUS</th><th>PEMBAYARAN</th><th>TOTAL</th><th></th></tr></thead>
+        <table class="admin-table">
+            <thead><tr><th>KODE / TAMU</th><th>JADWAL</th><th>OUTLET &amp; MEJA</th><th>TAMU</th><th>STATUS</th><th>PEMBAYARAN</th><th>TOTAL</th><th style="text-align:right;"></th></tr></thead>
             <tbody>
             @forelse ($reservations as $row)
                 @php
@@ -135,10 +142,10 @@
                     <td><span class="ar-pill {{ $stTone }}">{{ $stLabel }}</span></td>
                     <td><span class="ar-pill {{ $pyTone }}">{{ $pyLabel }}</span></td>
                     <td class="admin-nowrap"><strong>{{ $rp($row->grand_total) }}</strong></td>
-                    <td><a class="admin-text-link" href="{{ route('admin.reservations.show', array_filter(['reservation' => $row->reservations_id, 'outlet' => $outletId])) }}">Detail →</a></td>
+                    <td style="text-align:right;white-space:nowrap;"><a class="admin-text-link" href="{{ route('admin.reservations.show', array_filter(['reservation' => $row->reservations_id, 'outlet' => $outletId])) }}">Detail →</a></td>
                 </tr>
             @empty
-                <tr><td colspan="8" class="admin-empty">Belum ada reservasi yang cocok dengan filter ini.</td></tr>
+                <tr><td colspan="8" class="admin-empty">{{ __('admin.reservations_empty') }}</td></tr>
             @endforelse
             </tbody>
         </table>

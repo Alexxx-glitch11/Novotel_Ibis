@@ -18,8 +18,8 @@ class LoginController extends Controller
 
         return view('auth.portal-login', [
             'portal' => 'admin',
-            'title' => 'Masuk Admin',
-            'subtitle' => 'Masuk dengan akun internal ber-role Admin.',
+            'title' => __('portal.login_admin_title'),
+            'subtitle' => __('portal.login_admin_subtitle'),
             'action' => route('admin.login.store'),
         ]);
     }
@@ -33,7 +33,7 @@ class LoginController extends Controller
         $credentials['is_active'] = true;
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
-            return back()->withErrors(['email' => 'Email atau kata sandi tidak sesuai.'])->onlyInput('email');
+            return back()->withErrors(['email' => __('portal.invalid_login')])->onlyInput('email');
         }
 
         if (! $request->user()->hasRole('admin')) {
@@ -41,7 +41,7 @@ class LoginController extends Controller
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return back()->withErrors(['email' => 'Akun ini tidak memiliki akses Admin.'])->onlyInput('email');
+            return back()->withErrors(['email' => __('portal.role_access_denied', ['role' => __('portal.admin_role')])])->onlyInput('email');
         }
 
         $request->session()->regenerate();

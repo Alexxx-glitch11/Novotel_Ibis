@@ -25,12 +25,12 @@
     @endphp
 
     <div class="mx-auto max-w-[1500px] space-y-6">
-        <div class="flex flex-wrap items-end justify-between gap-4">
-            <div>
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div class="min-w-0 flex-1">
                 <h1 class="text-2xl font-bold tracking-tight text-[#151442] md:text-3xl">{{ __('manager.res_title') }}</h1>
                 <p class="mt-1 text-sm text-slate-500">{{ __('manager.res_sub') }}</p>
             </div>
-            <a href="{{ route('manager.reservations.export', request()->query()) }}" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
+            <a href="{{ route('manager.reservations.export', request()->query()) }}" class="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
                 <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 {{ __('manager.res_export') }}
             </a>
@@ -42,10 +42,14 @@
             </div>
         @endif
 
-        <form method="GET" action="{{ route('manager.reservations.index') }}" class="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1.35fr_auto] xl:items-end">
+        <form method="GET" action="{{ route('manager.reservations.index') }}" class="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[minmax(145px,1fr)_minmax(145px,1fr)_minmax(165px,1.1fr)_minmax(150px,1fr)_minmax(220px,1.5fr)_auto] xl:items-end">
             <label class="block text-xs font-semibold text-slate-500">
-                {{ __('manager.res_filter_date') }}
-                <input type="date" name="date" value="{{ $filters['date'] }}" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-[#fbfcfe] px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
+                {{ __('finance.from_date') }}
+                <input type="date" name="from" value="{{ $filters['from'] }}" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-[#fbfcfe] px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
+            </label>
+            <label class="block text-xs font-semibold text-slate-500">
+                {{ __('finance.to_date') }}
+                <input type="date" name="to" value="{{ $filters['to'] }}" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-[#fbfcfe] px-3 py-2.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none">
             </label>
             <label class="block text-xs font-semibold text-slate-500">
                 {{ __('manager.outlet_label') }}
@@ -76,24 +80,26 @@
             </label>
             <div class="flex items-center gap-2">
                 <button class="rounded-lg bg-[#201f5c] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#151442]">{{ __('manager.apply_filters') }}</button>
-                @if ($filters['date'] !== '' || $filters['status'] !== 'all' || $filters['q'] !== '')
+                @if ($filters['from'] !== '' || $filters['to'] !== '' || $filters['status'] !== 'all' || $filters['q'] !== '')
                     <a href="{{ route('manager.reservations.index', array_filter(['outlet' => $filters['outlet'] !== 'all' ? $filters['outlet'] : null])) }}" class="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">Reset</a>
                 @endif
             </div>
         </form>
 
-        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             @foreach ([
-                ['R', 'blue', __('manager.res_total'), $stats['total'], $dateLabel],
-                ['…', 'amber', __('manager.res_waiting'), $stats['waiting'], __('manager.res_waiting_note')],
-                ['✓', 'green', __('manager.res_confirmed'), $stats['confirmed'], __('manager.res_confirmed_note')],
-                ['↗', 'violet', __('manager.res_arrived'), $stats['arrived'], __('manager.res_arrived_note')],
-            ] as [$letter, $tone, $label, $value, $note])
-                <article class="flex min-h-24 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <span translate="no" class="grid size-9 shrink-0 place-items-center rounded-lg {{ ['blue' => 'bg-indigo-50 text-indigo-800', 'amber' => 'bg-amber-50 text-amber-700', 'green' => 'bg-emerald-50 text-emerald-700', 'violet' => 'bg-violet-50 text-violet-700'][$tone] }} text-sm font-bold">{{ $letter }}</span>
+                ['calendar', 'blue', __('manager.res_total'), $stats['total'], $dateLabel],
+                ['clock', 'amber', __('manager.res_waiting'), $stats['waiting'], __('manager.res_waiting_note')],
+                ['check', 'green', __('manager.res_confirmed'), $stats['confirmed'], __('manager.res_confirmed_note')],
+                ['users', 'violet', __('manager.res_arrived'), $stats['arrived'], __('manager.res_arrived_note')],
+            ] as [$icon, $tone, $label, $value, $note])
+                <article class="flex min-h-24 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                    <span class="grid size-9 shrink-0 place-items-center rounded-lg {{ ['blue' => 'bg-indigo-50 text-indigo-800', 'amber' => 'bg-amber-50 text-amber-700', 'green' => 'bg-emerald-50 text-emerald-700', 'violet' => 'bg-violet-50 text-violet-700'][$tone] }}">
+                        @include('partials.backend-icon', ['name' => $icon, 'class' => 'size-4'])
+                    </span>
                     <div class="min-w-0">
                         <p class="text-xs font-medium text-slate-500">{{ $label }}</p>
-                        <p class="mt-0.5 text-2xl font-bold leading-none text-[#151442]">{{ $value }}</p>
+                        <p class="mt-0.5 text-2xl font-bold leading-none tabular-nums text-[#151442]">{{ $value }}</p>
                         <p class="mt-2 truncate text-xs text-slate-400">{{ $note }}</p>
                     </div>
                 </article>
@@ -110,16 +116,16 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full min-w-[1050px] text-left text-xs">
+                <table class="w-full text-left text-xs">
                     <thead class="bg-[#f6f7fb] text-[10px] font-bold uppercase tracking-wide text-slate-500">
                         <tr>
-                            <th class="px-5 py-3">{{ __('manager.res_col_code_guest') }}</th>
-                            <th class="px-4 py-3">{{ __('manager.res_col_outlet_table') }}</th>
-                            <th class="px-4 py-3">{{ __('manager.res_col_schedule') }}</th>
-                            <th class="px-4 py-3">{{ __('manager.res_col_guests') }}</th>
-                            <th class="px-4 py-3">{{ __('manager.res_col_payment') }}</th>
-                            <th class="px-4 py-3">{{ __('manager.res_col_status') }}</th>
-                            <th class="px-5 py-3 text-right">{{ __('manager.res_col_action') }}</th>
+                            <th class="px-4 py-3">{{ __('manager.res_col_code_guest') }}</th>
+                            <th class="px-3 py-3">{{ __('manager.res_col_outlet_table') }}</th>
+                            <th class="px-3 py-3">{{ __('manager.res_col_schedule') }}</th>
+                            <th class="px-3 py-3">{{ __('manager.res_col_guests') }}</th>
+                            <th class="px-3 py-3">{{ __('manager.res_col_payment') }}</th>
+                            <th class="px-3 py-3">{{ __('manager.res_col_status') }}</th>
+                            <th class="px-4 py-3 text-right">{{ __('manager.res_col_action') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -129,21 +135,21 @@
                                 $tables = $reservation->tables->pluck('table_code')->join(', ');
                             @endphp
                             <tr class="align-middle hover:bg-slate-50/70">
-                                <td class="px-5 py-3.5">
+                                <td class="px-4 py-3.5">
                                     <p class="text-[10px] text-slate-400">{{ $reservation->reservation_code }}</p>
                                     <p class="mt-0.5 font-semibold text-slate-800">{{ $reservation->customer_name }}</p>
                                 </td>
-                                <td class="px-4 py-3.5">
+                                <td class="px-3 py-3.5">
                                     <p class="font-medium text-slate-700">{{ $reservation->outlet?->name ?? '—' }}</p>
                                     <p class="mt-0.5 text-slate-400">{{ $tables !== '' ? $tables : '—' }}</p>
                                 </td>
-                                <td class="whitespace-nowrap px-4 py-3.5 text-slate-600">{{ $reservation->reservation_date->locale(app()->getLocale())->translatedFormat('d M') }} · {{ substr((string) $reservation->start_time, 0, 5) }}</td>
-                                <td class="whitespace-nowrap px-4 py-3.5 text-slate-600">{{ $reservation->guest_count }} {{ __('manager.res_guest_unit') }}</td>
-                                <td class="px-4 py-3.5 font-medium {{ $paymentTone[$paymentStatus] ?? 'text-slate-500' }}">{{ $paymentStatus ? __('manager.pay_status_' . $paymentStatus) : __('manager.res_no_payment') }}</td>
-                                <td class="px-4 py-3.5">
+                                <td class="whitespace-nowrap px-3 py-3.5 text-slate-600">{{ $reservation->reservation_date->locale(app()->getLocale())->translatedFormat('d M') }} · {{ substr((string) $reservation->start_time, 0, 5) }}</td>
+                                <td class="whitespace-nowrap px-3 py-3.5 text-slate-600">{{ $reservation->guest_count }} {{ __('manager.res_guest_unit') }}</td>
+                                <td class="px-3 py-3.5 font-medium {{ $paymentTone[$paymentStatus] ?? 'text-slate-500' }}">{{ $paymentStatus ? __('manager.pay_status_' . $paymentStatus) : __('manager.res_no_payment') }}</td>
+                                <td class="px-3 py-3.5">
                                     <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1 text-[10px] font-semibold {{ $reservationTone[$reservation->reservation_status] ?? 'bg-slate-100 text-slate-600' }}">{{ __('manager.res_status_' . $reservation->reservation_status) }}</span>
                                 </td>
-                                <td class="px-5 py-3.5 text-right">
+                                <td class="px-4 py-3.5 text-right whitespace-nowrap">
                                     <a href="{{ route('manager.reservations.show', $reservation) }}" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 font-semibold text-[#201f5c] transition hover:bg-indigo-50">
                                         {{ __('manager.res_detail') }} <span aria-hidden="true">→</span>
                                     </a>

@@ -17,8 +17,8 @@ class FinanceLoginController extends Controller
 
         return view('auth.portal-login', [
             'portal' => 'finance',
-            'title' => 'Masuk Finance',
-            'subtitle' => 'Masuk dengan akun Finance hotel untuk memeriksa bukti pembayaran.',
+            'title' => __('portal.login_finance_title'),
+            'subtitle' => __('portal.login_finance_subtitle'),
             'action' => route('finance.login.store'),
         ]);
     }
@@ -29,7 +29,7 @@ class FinanceLoginController extends Controller
         $credentials['is_active'] = true;
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
-            return back()->withErrors(['email' => 'Email atau kata sandi tidak sesuai.'])->onlyInput('email');
+            return back()->withErrors(['email' => __('portal.invalid_login')])->onlyInput('email');
         }
 
         $request->session()->regenerate();
@@ -38,7 +38,7 @@ class FinanceLoginController extends Controller
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return back()->withErrors(['email' => 'Akun ini tidak memiliki akses Finance.'])->onlyInput('email');
+            return back()->withErrors(['email' => __('portal.role_access_denied', ['role' => __('portal.finance_role')])])->onlyInput('email');
         }
 
         return redirect()->intended(route('finance.dashboard'));

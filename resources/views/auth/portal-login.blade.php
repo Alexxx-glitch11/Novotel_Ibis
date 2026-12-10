@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="{{ app()->getLocale() }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title }} · RRMS</title>
+    <title>{{ $title }} · {{ config('app.name') }}</title>
     <link rel="icon" type="image/png" href="{{ asset('images/dinea-favicon.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,6 +19,16 @@
         <h1>{{ $title }}</h1>
         <p class="admin-login-sub">{{ $subtitle }}</p>
 
+        @if (session('reset_success'))
+            <div class="admin-alert is-success" role="status">{{ session('reset_success') }}</div>
+        @endif
+
+        @if (session('idle_logout') || request()->boolean('idle'))
+            <div class="admin-alert" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;margin-bottom:14px;padding:10px 14px;border-radius:10px;font-size:13px;" role="status">
+                {{ session('idle_logout') ?: ('Sesi Anda berakhir otomatis karena tidak ada aktivitas selama ' . app(\App\Services\ReservationSettings::class)->idleTimeoutMinutes() . ' menit. Silakan masuk kembali.') }}
+            </div>
+        @endif
+
         @if ($errors->any())
             <div class="admin-alert is-error" role="alert">{{ $errors->first() }}</div>
         @endif
@@ -26,15 +36,15 @@
         <form method="post" action="{{ $action }}">
             @csrf
             <label>
-                Email
+                {{ __('portal.login_email') }}
                 <input type="email" name="email" value="{{ old('email') }}" autocomplete="username" required autofocus>
             </label>
 
             <label>
-                Kata sandi
+                {{ __('portal.login_password') }}
                 <div class="admin-password-wrap">
                     <input type="password" name="password" id="portal-password" autocomplete="current-password" required>
-                    <button type="button" class="admin-password-toggle" data-password-toggle aria-label="Tampilkan kata sandi" aria-pressed="false" title="Tampilkan / sembunyikan kata sandi">
+                    <button type="button" class="admin-password-toggle" data-password-toggle aria-label="{{ __('portal.show_password') }}" aria-pressed="false" title="{{ __('portal.toggle_password') }}">
                         <svg data-eye-open xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
                             <circle cx="12" cy="12" r="3"/>
@@ -49,14 +59,17 @@
                 </div>
             </label>
 
-            <label class="admin-checkbox">
-                <input type="checkbox" name="remember" value="1"> Ingat saya
-            </label>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <label class="admin-checkbox" style="margin:0;">
+                    <input type="checkbox" name="remember" value="1"> {{ __('portal.login_remember') }}
+                </label>
+                <a href="{{ route('password.request') }}" style="font-size:12.5px;font-weight:600;color:#1f1d5c;text-decoration:none;">Lupa kata sandi?</a>
+            </div>
 
-            <button class="admin-button admin-primary admin-full-button" type="submit">Masuk</button>
+            <button class="admin-button admin-primary admin-full-button" type="submit">{{ __('portal.login_submit') }}</button>
         </form>
 
-        <div class="admin-login-divider"><span>atau</span></div>
+        <div class="admin-login-divider"><span>{{ __('portal.login_or') }}</span></div>
 
         <a href="{{ route('auth.google.redirect') }}" class="admin-button admin-google-button">
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -65,7 +78,7 @@
                 <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
                 <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
             </svg>
-            Masuk dengan Google
+            {{ __('portal.login_google') }}
         </a>
     </main>
 
@@ -82,7 +95,7 @@
                 var isHidden = input.type === 'password';
                 input.type = isHidden ? 'text' : 'password';
                 button.setAttribute('aria-pressed', String(isHidden));
-                button.setAttribute('aria-label', isHidden ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+                button.setAttribute('aria-label', isHidden ? @json(__('portal.hide_password')) : @json(__('portal.show_password')));
                 button.querySelector('[data-eye-open]').style.display = isHidden ? 'none' : '';
                 button.querySelector('[data-eye-closed]').style.display = isHidden ? '' : 'none';
             });

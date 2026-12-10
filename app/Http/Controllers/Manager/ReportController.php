@@ -12,6 +12,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
@@ -19,10 +20,13 @@ class ReportController extends Controller
     {
         $timezone = config('reservation.timezone', 'Asia/Jakarta');
         $today = Carbon::today($timezone);
+        $currentWeekStart = $today->copy()->startOfWeek(Carbon::MONDAY);
+        $currentWeekEnd = $currentWeekStart->copy()->addDays(6);
+        $previousWeekStart = $currentWeekStart->copy()->subWeek();
+        $previousWeekEnd = $currentWeekStart->copy()->subDay();
         $rangeOptions = [
-            ($today->copy()->subDays(6)->toDateString() . '_' . $today->toDateString()) => '7 hari terakhir',
-            ($today->copy()->startOfMonth()->toDateString() . '_' . $today->toDateString()) => 'Bulan berjalan',
-            ($today->copy()->subDays(13)->toDateString() . '_' . $today->copy()->subDays(7)->toDateString()) => '7 hari sebelumnya',
+            ($currentWeekStart->toDateString() . '_' . $currentWeekEnd->toDateString()) => __('manager.report_current_week'),
+            ($previousWeekStart->toDateString() . '_' . $previousWeekEnd->toDateString()) => __('manager.report_previous_week'),
         ];
 
         $selectedRange = (string) $request->query('date_range', array_key_first($rangeOptions));
@@ -73,22 +77,24 @@ class ReportController extends Controller
         $displayAvgText = 'Rp' . number_format($averageTransaction / 1_000, 0, ',', '.') . ' rb';
         $chartTotalText = $displayRevenueText;
 
+        $revenueByDate = (clone $paidPayments)
+            ->selectRaw('DATE(COALESCE(verified_at, created_at)) as day, SUM(amount) as total')
+            ->groupByRaw('DATE(COALESCE(verified_at, created_at))')
+            ->pluck('total', 'day');
         $dailyStats = [];
         $maxDayRevenue = 1.0;
-        $cursor = $startDate->copy();
-        while ($cursor->lte($endDate)) {
-            $dayRevenue = (float) (clone $paidPayments)
-                ->whereRaw('DATE(COALESCE(verified_at, created_at)) = ?', [$cursor->toDateString()])
-                ->sum('amount');
+        for ($i = 0; $i < 7; $i++) {
+            $dayObj = $startDate->copy()->addDays($i);
+            $rev = (float) ($revenueByDate[$dayObj->toDateString()] ?? 0);
             $dailyStats[] = [
-                'day' => $cursor->locale('id')->isoFormat('ddd'),
-                'date' => $cursor->format('d M'),
-                'revenue' => $dayRevenue,
+                'day' => $dayObj->locale(app()->getLocale())->isoFormat('ddd'),
+                'date' => $dayObj->format('d/m'),
+                'full_date' => $dayObj->toDateString(),
+                'revenue' => $rev,
                 'percent' => 8,
                 'bg' => 'bg-[#e0e7ff]',
             ];
-            $maxDayRevenue = max($maxDayRevenue, $dayRevenue);
-            $cursor->addDay();
+            $maxDayRevenue = max($maxDayRevenue, $rev);
         }
         foreach ($dailyStats as &$stat) {
             $stat['percent'] = $stat['revenue'] > 0 ? max(14, (int) round($stat['revenue'] / $maxDayRevenue * 100)) : 8;
@@ -127,6 +133,7 @@ class ReportController extends Controller
                 )->count(),
                 'paid_count' => $outletPaidCount,
                 'revenue_formatted' => 'Rp' . number_format($outletRevenue, 0, ',', '.'),
+                'revenue_raw' => $outletRevenue,
             ];
         }
 
@@ -135,7 +142,53 @@ class ReportController extends Controller
         return view('manager.reports.index', compact(
             'outlets', 'selectedOutlet', 'selectedRange', 'rangeOptions', 'selectedPaymentStatus',
             'displayRevenueText', 'displayPaidCount', 'displayTotalRes', 'displayConfirmedRes',
-            'displayAvgText', 'chartTotalText', 'dailyStats', 'outletBreakdown', 'tableSummary'
+            'displayAvgText', 'chartTotalText', 'dailyStats', 'outletBreakdown', 'tableSummary', 'startDate', 'endDate'
         ));
+    }
+
+    public function export(Request $request, OutletAccess $outletAccess): StreamedResponse
+    {
+        $data = $this->index($request, $outletAccess)->getData();
+        $filename = 'laporan-manager-' . $data['startDate']->format('Ymd') . '-' . $data['endDate']->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($data): void {
+            $stream = fopen('php://output', 'w');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['Jenis ringkasan', 'Tanggal mulai', 'Tanggal selesai', 'Tanggal', 'Outlet', 'Reservasi', 'Pembatalan', 'Transaksi Paid', 'Pendapatan Paid'], ';');
+            $safe = fn (string $value): string => preg_match('/^\s*[=+\-@]/u', $value) ? "'" . $value : $value;
+            $periodStart = $data['startDate']->toDateString();
+            $periodEnd = $data['endDate']->toDateString();
+            $outletLabel = $data['selectedOutlet'] === 'all'
+                ? __('manager.report_all_outlets')
+                : (string) ($data['outlets']->firstWhere('outlets_id', (int) $data['selectedOutlet'])?->name ?? '—');
+
+            foreach ($data['dailyStats'] as $stat) {
+                fputcsv($stream, [
+                    $safe(__('manager.report_daily_revenue')),
+                    $periodStart,
+                    $periodEnd,
+                    $stat['full_date'],
+                    $safe($outletLabel),
+                    '', '', '',
+                    (string) $stat['revenue'],
+                ], ';');
+            }
+
+            foreach ($data['tableSummary'] as $row) {
+                fputcsv($stream, [
+                    $safe(__('manager.report_reservation_summary')),
+                    $periodStart,
+                    $periodEnd,
+                    '',
+                    $safe((string) $row['outlet']),
+                    (string) $row['reservations'],
+                    (string) $row['cancellations'],
+                    (string) $row['paid_count'],
+                    (string) $row['revenue_raw'],
+                ], ';');
+            }
+
+            fclose($stream);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }

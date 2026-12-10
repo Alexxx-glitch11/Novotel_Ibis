@@ -18,8 +18,8 @@ class LoginController extends Controller
 
         return view('auth.portal-login', [
             'portal' => 'cashier',
-            'title' => 'Masuk Kasir',
-            'subtitle' => 'Masuk dengan akun Kasir untuk verifikasi kedatangan dan check-in tamu.',
+            'title' => __('portal.login_cashier_title'),
+            'subtitle' => __('portal.login_cashier_subtitle'),
             'action' => route('cashier.login.store'),
         ]);
     }
@@ -33,7 +33,7 @@ class LoginController extends Controller
         $credentials['is_active'] = true;
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
-            return back()->withErrors(['email' => 'Email atau kata sandi tidak sesuai.'])->onlyInput('email');
+            return back()->withErrors(['email' => __('portal.invalid_login')])->onlyInput('email');
         }
 
         $request->session()->regenerate();
@@ -42,7 +42,7 @@ class LoginController extends Controller
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return back()->withErrors(['email' => 'Akun ini tidak memiliki akses Kasir.'])->onlyInput('email');
+            return back()->withErrors(['email' => __('portal.role_access_denied', ['role' => __('portal.cashier_role')])])->onlyInput('email');
         }
 
         return redirect()->intended(route('cashier.dashboard'));

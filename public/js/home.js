@@ -1,22 +1,4 @@
 document.addEventListener('DOMContentLoaded', () => {
-    const btn = document.getElementById('btn-reservasi');
-    if (!btn) return;
-
-    btn.addEventListener('click', () => {
-        const target = document.querySelector(btn.dataset.target);
-        if (!target) return;
-
-        // slide halus ke section "Pilih Restoran Anda"
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-        // animasi kecil pada kartu setelah slide (CSS .pulse dari langkah 3)
-        target.classList.remove('pulse');
-        void target.offsetWidth; // paksa reflow agar animasi bisa diulang
-        target.classList.add('pulse');
-    });
-});
-
-document.addEventListener('DOMContentLoaded', () => {
         /* ===== Menu hamburger (HP) ===== */
     const navToggle = document.getElementById('nav-toggle');
     const mainNav = document.getElementById('main-nav');
@@ -53,8 +35,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     /* ===== Tombol "Reservasi Sekarang" -> slide ke outlet ===== */
     const btn = document.getElementById('btn-reservasi');
+    const outletSection = document.getElementById('pilih-restoran');
+    let autoScrollCancelled = false;
+
+    const scrollToOutlets = (smooth = true) => {
+        if (!outletSection) return;
+        outletSection.scrollIntoView({
+            behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto',
+            block: 'start',
+        });
+        outletSection.classList.remove('pulse');
+        void outletSection.offsetWidth;
+        outletSection.classList.add('pulse');
+    };
+
     if (btn) {
         btn.addEventListener('click', () => {
+            autoScrollCancelled = true;
             const target = document.querySelector(btn.dataset.target);
             if (!target) return;
             target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -64,17 +61,70 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /* ===== Auto-scroll (Ghost Scroll) saat pertama kali masuk landing page ===== */
+    if (outletSection && !window.location.hash) {
+        const storageKey = 'dinea_landing_autoscrolled';
+        let alreadyScrolled = false;
+        try {
+            alreadyScrolled = sessionStorage.getItem(storageKey) === '1';
+        } catch (_) {}
+
+        if (!alreadyScrolled) {
+            const cancelAutoScroll = () => {
+                autoScrollCancelled = true;
+                window.removeEventListener('wheel', cancelAutoScroll);
+                window.removeEventListener('touchstart', cancelAutoScroll);
+                window.removeEventListener('keydown', onKeyCancel);
+            };
+            const onKeyCancel = (e) => {
+                if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Space', ' '].includes(e.key)) {
+                    cancelAutoScroll();
+                }
+            };
+
+            window.addEventListener('wheel', cancelAutoScroll, { passive: true, once: true });
+            window.addEventListener('touchstart', cancelAutoScroll, { passive: true, once: true });
+            window.addEventListener('keydown', onKeyCancel, { passive: true });
+
+            window.setTimeout(() => {
+                window.removeEventListener('wheel', cancelAutoScroll);
+                window.removeEventListener('touchstart', cancelAutoScroll);
+                window.removeEventListener('keydown', onKeyCancel);
+
+                if (autoScrollCancelled || window.scrollY > 40) return;
+
+                try {
+                    sessionStorage.setItem(storageKey, '1');
+                } catch (_) {}
+
+                scrollToOutlets(true);
+            }, 900);
+        }
+    }
+
     /* ===== Slider hero ===== */
     const hero  = document.getElementById('hero');
     const track = hero ? hero.querySelector('.hero-track') : null;
     const dotsBox = hero ? hero.querySelector('.hero-dots') : null;
     if (!track) return;
 
+    function syncHeroVideos() {
+        track.querySelectorAll('video').forEach((v) => {
+            v.muted = true;
+            if (v.paused) {
+                v.play().catch(() => {});
+            }
+        });
+    }
+
+    syncHeroVideos();
+
     const count = track.children.length;
     if (count < 2) return;
 
     // duplikat slide pertama di akhir supaya putaran dari terakhir ke pertama mulus
     track.appendChild(track.children[0].cloneNode(true));
+    syncHeroVideos();
         // Gambar slide ke-2 dst. dimuat satu per satu setelah halaman selesai dimuat
     function loadLazySlides() {
         const pending = Array.from(track.querySelectorAll('[data-bg]'));
@@ -117,6 +167,7 @@ document.addEventListener('DOMContentLoaded', () => {
         track.style.transition = 'transform .9s ease';
         track.style.transform = 'translateX(-' + (index * 100) + '%)';
         updateDots();
+        syncHeroVideos();
     }
 
     // setelah sampai slide duplikat, loncat diam-diam ke slide pertama

@@ -106,6 +106,7 @@ class GoogleAuthController extends Controller
         $csrfToken = $request->session()->token();
         Auth::guard($portal['guard'])->login($user, true);
         $request->session()->put('_token', $csrfToken);
+        $request->session()->put("last_activity_at.{$portal['guard']}", now()->timestamp);
 
         return redirect()->route($portal['route']);
     }

@@ -5,7 +5,7 @@
 @section('content')
 <div>
     <h1 class="text-[26px] font-semibold leading-[34px] text-[#212b3b]">Periksa bukti dan transaksi</h1>
-    <p class="mt-1 text-sm text-[#6e7a8f]">Unggahan hanya menjadi Pending Verification. Tandai Paid setelah transaksi aktual cocok.</p>
+    <p class="mt-1 text-sm text-[#6e7a8f]">Unggahan hanya menjadi Pending Verification. {{ __('finance.mark_paid') }} setelah transaksi aktual cocok.</p>
 </div>
 
 @if ($payment)
@@ -20,14 +20,14 @@
         };
     @endphp
 
-    <section class="mt-5 grid gap-5 lg:items-start {{ $queue->isNotEmpty() ? 'lg:grid-cols-2 xl:grid-cols-[240px_minmax(0,1fr)_minmax(0,1fr)]' : 'lg:grid-cols-2' }}">
+    <section class="mt-5 grid gap-5 lg:grid-cols-2 lg:items-start">
         {{-- Left Sidebar List: Antrean Kode Pembayaran --}}
         @if ($queue->isNotEmpty())
-            <aside class="rounded-2xl border border-[#e0e5f0] bg-white p-4 lg:col-span-2 xl:col-span-1">
+            <aside class="rounded-2xl border border-[#e0e5f0] bg-white p-4 lg:col-span-2">
                 <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#e0e5f0]">
                     <h2 class="text-xs font-semibold uppercase tracking-wide text-[#6e7a8f]">Antrean ({{ $queue->count() }})</h2>
                 </div>
-                <div class="mt-3 flex max-h-[640px] flex-col gap-1.5 overflow-y-auto pr-1">
+                <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     @foreach ($queue as $item)
                         @php
                             $active = $payment && $payment->payments_id === $item->payments_id;
@@ -57,36 +57,36 @@
                 </div>
 
                 <dl class="mt-5 divide-y divide-[#e0e5f0] text-[13px]">
-                    <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                    <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Nama tamu</dt>
                         <dd class="min-w-0 break-words font-semibold text-[#212b3b]" translate="no">{{ $reservation?->customer_name ?? '—' }}</dd>
                     </div>
-                    <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                    <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Outlet</dt>
                         <dd class="min-w-0 break-words font-semibold text-[#212b3b]">{{ $reservation?->outlet?->name ?? '—' }}</dd>
                     </div>
-                    <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                    <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Tanggal reservasi</dt>
                         <dd class="min-w-0 break-words font-semibold text-[#212b3b]">
                             {{ $reservation?->reservation_date?->locale(app()->getLocale())->translatedFormat('l, d M Y') ?? '—' }}
                             • {{ substr((string) ($reservation?->start_time ?? ''), 0, 5) }}
                         </dd>
                     </div>
-                    <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                    <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Meja</dt>
                         <dd class="min-w-0 break-words font-semibold text-[#212b3b]">
                             {{ $table?->table_code ?? '—' }} • {{ $table?->area?->name ?? '—' }} • {{ $reservation?->guest_count ?? 0 }} tamu
                         </dd>
                     </div>
-                    <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                    <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Jumlah tagihan</dt>
                         <dd class="min-w-0 break-words font-semibold text-[#212b3b]">Rp{{ number_format((float) $payment->amount, 0, ',', '.') }}</dd>
                     </div>
-                    <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                    <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Bukti diunggah</dt>
                         <dd class="min-w-0 break-words font-semibold text-[#212b3b]">{{ $payment->proof_uploaded_at?->locale(app()->getLocale())->translatedFormat('d M Y • H.i') ?? '—' }} WIB</dd>
                     </div>
-                    <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 pt-3.5">
+                    <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 pt-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Catatan pelanggan</dt>
                         <dd class="min-w-0 break-words font-semibold text-[#212b3b]">{{ $reservation?->notes ?: '—' }}</dd>
                     </div>
@@ -134,19 +134,19 @@
             <p class="mt-1 text-xs text-[#6e7a8f]">Periksa mutasi rekening atau kanal resmi hotel.</p>
 
             <dl class="mt-5 divide-y divide-[#e0e5f0] text-[13px]">
-                <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
-                    <dt class="text-xs text-[#6e7a8f]">Nominal masuk</dt>
+                <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                    <dt class="text-xs text-[#6e7a8f]">{{ __('finance.amount') }} masuk</dt>
                     <dd class="min-w-0 break-words font-semibold text-[#212b3b]">Rp{{ number_format((float) $payment->amount, 0, ',', '.') }}</dd>
                 </div>
-                <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                     <dt class="text-xs text-[#6e7a8f]">Tanggal transaksi</dt>
                     <dd class="min-w-0 break-words font-semibold text-[#212b3b]">{{ $payment->proof_uploaded_at?->locale(app()->getLocale())->translatedFormat('d M Y') ?? '—' }}</dd>
                 </div>
-                <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                     <dt class="text-xs text-[#6e7a8f]">Rekening tujuan</dt>
                     <dd class="min-w-0 break-words font-semibold text-[#212b3b]" translate="no">{{ $payment->bank_destination ?: 'Rekening Resmi Hotel' }}</dd>
                 </div>
-                <div class="grid grid-cols-[minmax(120px,145px)_minmax(0,1fr)] items-baseline gap-3 py-3.5">
+                <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                     <dt class="text-xs text-[#6e7a8f]">Metode pembayaran</dt>
                     <dd class="min-w-0 break-words font-semibold text-[#212b3b]">{{ str_replace('_', ' ', ucfirst((string) $payment->payment_method)) }}</dd>
                 </div>
@@ -163,7 +163,7 @@
                     <textarea id="verification_note" name="verification_note" rows="3" placeholder="Tambahkan catatan jika bukti ditolak atau perlu tindak lanjut."
                               class="mt-2 w-full rounded-[10px] border border-[#e0e5f0] bg-white px-4 py-3 text-xs text-[#212b3b] placeholder-[#6e7a8f] focus:border-[#21265d] focus:outline-none"></textarea>
 
-                    <p class="mt-3 text-xs text-[#6e7a8f]">Status berubah hanya setelah keputusan Finance dan tercatat di riwayat.</p>
+                    <p class="mt-3 text-xs text-[#6e7a8f]">{{ __('finance.status') }} berubah hanya setelah keputusan Finance dan tercatat di riwayat.</p>
 
                     <div class="mt-6 grid gap-3 sm:grid-cols-[220fr_284fr]">
                         <button type="submit"
@@ -186,19 +186,19 @@
                 </div>
             @else
                 <div class="mt-6 rounded-xl bg-[#e8edff] p-4 text-sm text-[#21265d]">
-                    <p class="font-semibold">Pembayaran telah diverifikasi Paid</p>
+                    <p class="font-semibold">{{ __('finance.verification_confirmed') }}</p>
                     <p class="mt-1 text-xs">Petugas: {{ $payment->verifiedBy?->name ?? 'Finance' }} • {{ $payment->verified_at?->format('d/m/Y H:i') ?? '—' }}</p>
                 </div>
             @endif
         </div>
     </section>
 
-    <p class="mt-5 text-xs text-[#6e7a8f]">Keputusan Finance tidak mengubah status check-in atau kehadiran.</p>
+    <p class="mt-5 text-xs text-[#6e7a8f]">{{ __('finance.finance_decision_effect') }}</p>
 @else
     <div class="mt-6 rounded-2xl border border-[#e0e5f0] bg-white p-12 text-center">
         <div class="mx-auto grid size-12 place-items-center rounded-full bg-[#e3f5eb] text-xl text-[#147a4f]">✓</div>
-        <h2 class="mt-3 text-base font-semibold text-[#212b3b]">Tidak ada bukti yang perlu diverifikasi</h2>
-        <p class="mt-1 text-sm text-[#6e7a8f]">Bukti pembayaran yang masuk akan tampil di halaman ini.</p>
+        <h2 class="mt-3 text-base font-semibold text-[#212b3b]">{{ __('finance.no_proof_to_verify') }}</h2>
+        <p class="mt-1 text-sm text-[#6e7a8f]">{{ __('finance.incoming_proof_help') }}</p>
     </div>
 @endif
 @endsection
