@@ -49,6 +49,13 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url(env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
+        'gmail_oauth_smtp' => [
+            'transport' => 'gmail_oauth_smtp',
+            'host' => env('MAIL_HOST', 'smtp.gmail.com'),
+            'port' => (int) env('MAIL_PORT', 587),
+            'username' => env('MAIL_USERNAME'),
+        ],
+
         'ses' => [
             'transport' => 'ses',
         ],
@@ -116,6 +123,12 @@ return [
     'demo' => [
         'enabled' => env('MAIL_DEMO_MODE', false),
         'recipient' => env('MAIL_DEMO_RECIPIENT'),
+    ],
+
+    'gmail_oauth' => [
+        'client_id' => env('MAIL_OAUTH_CLIENT_ID'),
+        'client_secret' => env('MAIL_OAUTH_CLIENT_SECRET'),
+        'refresh_token' => env('MAIL_OAUTH_REFRESH_TOKEN'),
     ],
 
 ];

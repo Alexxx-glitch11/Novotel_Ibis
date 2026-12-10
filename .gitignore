@@ -32,6 +32,7 @@ composer.lock.backup
 # Machine-local guidance and unverified CA material are not application source.
 /.agents/
 /certs/isrgrootx1.pem
+/certs/tidb-ca.pem
 
 # Private demo uploads must never be committed.
 /docker/storage-seed/private/

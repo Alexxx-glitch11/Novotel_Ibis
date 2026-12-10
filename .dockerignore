@@ -9,6 +9,7 @@ storage/app/*
 docker/storage-seed/private/
 database/seeders/snapshots/
 certs/isrgrootx1.pem
+certs/tidb-ca.pem
 storage/framework/cache/data/*
 storage/framework/sessions/*
 storage/framework/views/*.php
