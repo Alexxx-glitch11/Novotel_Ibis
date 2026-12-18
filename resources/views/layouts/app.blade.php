@@ -15,10 +15,14 @@
     </style>
     @stack('styles')
 </head>
-<body class="bg-white font-sans text-neutral-900 antialiased" style="background:#ffffff;">
+<body class="flex min-h-screen flex-col overflow-x-clip bg-white font-sans text-neutral-900 antialiased" style="background:#ffffff;">
         <header class="sticky top-0 z-50 h-20 bg-white" style="background:#ffffff;">
         <div class="flex h-full w-full items-center justify-between px-3 md:px-6">
-            <a href="{{ route('home') }}" class="flex shrink-0 items-center gap-3 md:gap-4">
+            <a href="{{ route('home') }}"
+               data-staff-login-trigger
+               data-login-url="{{ route('login') }}"
+               data-is-home="{{ request()->routeIs('home') ? '1' : '0' }}"
+               class="flex shrink-0 items-center gap-3 select-none md:gap-4">
                 <img src="{{ asset('images/NovoLogo.png') }}" alt="Novotel Hotels & Resorts" class="block h-6 w-auto shrink-0 md:h-11">
                 <span class="h-8 w-px shrink-0 bg-[#cfd5d8] md:h-10"></span>
                 <img src="{{ asset('images/IbisLogo.png') }}" alt="ibis" class="block h-7 w-auto shrink-0 md:h-12">
@@ -37,15 +41,16 @@
                         md:static md:flex md:flex-row md:items-center md:gap-10 md:border-0 md:bg-transparent md:p-0 md:text-[1.05rem] md:shadow-none">
                  @php
                     $navLinks = [
-                        ['label' => __('ui.nav_home'),            'href' => route('home'),                    'active' => request()->routeIs('home')],
-                        ['label' => __('ui.nav_restaurant'),      'href' => route('home') . '#pilih-restoran', 'active' => false],
-                        ['label' => __('ui.nav_my_reservations'), 'href' => route('guest.reservations'),      'active' => request()->routeIs('guest.*')],
+                        ['key' => 'home',         'label' => __('ui.nav_home'),            'href' => route('home'),                    'active' => request()->routeIs('home')],
+                        ['key' => 'restaurant',   'label' => __('ui.nav_restaurant'),      'href' => route('home') . '#pilih-restoran', 'active' => request()->routeIs('reservasi.*')],
+                        ['key' => 'reservations', 'label' => __('ui.nav_my_reservations'), 'href' => route('guest.reservations'),      'active' => request()->routeIs('guest.*')],
                     ];
                     $locale = app()->getLocale();
                 @endphp
 
                 @foreach ($navLinks as $link)
                     <a href="{{ $link['href'] }}"
+                       data-nav-key="{{ $link['key'] }}"
                        class="relative w-fit py-2 transition-colors hover:text-neutral-900 md:py-1
                               after:absolute after:-bottom-0.5 after:left-0 after:h-0.5 after:w-full after:origin-left after:bg-neutral-900 after:transition-transform hover:after:scale-x-100
                               {{ $link['active'] ? 'text-neutral-900 after:scale-x-100' : 'after:scale-x-0' }}">
@@ -77,15 +82,11 @@
         </div>
     </header>
 
-    <main>@yield('content')</main>
+    <main class="flex-1">@yield('content')</main>
 
-    <footer class="border-t border-[#9aa0a4] py-9 text-center tracking-wide text-[#6b7378]">
-        <div class="mx-auto w-full max-w-7xl px-4">
-           &copy; {{ date('Y') }} {{ __('ui.footer') }}
-        </div>
-    </footer>
+    @include('partials.site-footer')
 
-    <script src="{{ asset('js/home.js') }}" defer></script>
+    <script src="{{ asset('js/home.js') }}?v=2" defer></script>
     @stack('scripts')
 </body>
 </html>

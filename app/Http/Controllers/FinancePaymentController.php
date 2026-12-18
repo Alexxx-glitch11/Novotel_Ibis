@@ -84,6 +84,12 @@ class FinancePaymentController extends Controller
         $this->outletAccess->scope($outletQuery, $request->user());
         $outlets = $outletQuery->get(['outlets_id', 'name']);
 
+        $effectiveOutletIds = $outletId > 0
+            ? [$outletId]
+            : $outlets->pluck('outlets_id')->map(fn ($id) => (int) $id)->all();
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $periodStats = $periodService->paymentStats($effectiveOutletIds, $periodService->resolvePeriod($request));
+
         return view('finance.dashboard', [
             'metrics' => $metrics,
             'payments' => $payments,
@@ -92,6 +98,7 @@ class FinancePaymentController extends Controller
             'outlets' => $outlets,
             'search' => $search,
             'outletId' => $outletId,
+            'periodStats' => $periodStats,
         ]);
     }
 
@@ -103,10 +110,10 @@ class FinancePaymentController extends Controller
             ->where('payment_status', 'pending_verification')
             ->latest('proof_uploaded_at')
             ->latest('payments_id')
-            ->limit(25)
-            ->get();
+            ->paginate(25)
+            ->withQueryString();
 
-        $payment = $queue->first();
+        $payment = $queue->getCollection()->first();
 
         return view('finance.payments.show', [
             'payment' => $payment,
@@ -125,8 +132,8 @@ class FinancePaymentController extends Controller
             ->where('payment_status', 'pending_verification')
             ->latest('proof_uploaded_at')
             ->latest('payments_id')
-            ->limit(25)
-            ->get();
+            ->paginate(25)
+            ->withQueryString();
 
         return view('finance.payments.show', [
             'payment' => $payment,
@@ -140,15 +147,36 @@ class FinancePaymentController extends Controller
         $outletId = $this->resolveOutletId($request);
         $search = trim((string) $request->query('q', ''));
         $status = (string) $request->query('status', 'all');
-        $from = (string) $request->query('from', '');
-        $to = (string) $request->query('to', '');
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $activePeriod = $periodService->optionalPeriod($request);
+        $validated = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
+        ]);
+        $from = (string) ($validated['from'] ?? '');
+        $to = (string) ($validated['to'] ?? '');
+        if ($activePeriod !== '' && $from === '' && $to === '') {
+            $pr = $periodService->dateRangeForPeriod($activePeriod);
+            $from = $pr['from'];
+            $to = $pr['to'];
+        }
 
-        $baseOutlet = fn (): Builder => $this->scopePaymentOutlets(Payment::query(), $request, $outletId);
+        $baseOutlet = fn (): Builder => $this->scopePaymentOutlets(Payment::query(), $request, $outletId)
+            ->when($from !== '', fn (Builder $q) => $q->whereRaw('DATE(COALESCE(verified_at, created_at)) >= ?', [$from]))
+            ->when($to !== '', fn (Builder $q) => $q->whereRaw('DATE(COALESCE(verified_at, created_at)) <= ?', [$to]));
 
-        $today = now('Asia/Jakarta')->toDateString();
+        $today = now(config('reservation.timezone', 'Asia/Jakarta'))->toDateString();
+        $todayOutlet = fn (): Builder => $this->scopePaymentOutlets(Payment::query(), $request, $outletId);
         $metrics = [
-            'paid_today' => $baseOutlet()->where('payment_status', 'paid')->whereDate('verified_at', $today)->count(),
-            'paid_total' => $baseOutlet()->where('payment_status', 'paid')->count(),
+            'paid_today' => $todayOutlet()
+                ->where('payment_status', 'paid')
+                ->whereDate('verified_at', $today)
+                ->whereHas('reservation', fn (Builder $r) => $r->where('reservation_status', '<>', 'cancelled'))
+                ->count(),
+            'paid_total' => $baseOutlet()
+                ->where('payment_status', 'paid')
+                ->whereHas('reservation', fn (Builder $r) => $r->where('reservation_status', '<>', 'cancelled'))
+                ->count(),
             'rejected' => $baseOutlet()->where('payment_status', 'rejected')->count(),
         ];
 
@@ -156,8 +184,6 @@ class FinancePaymentController extends Controller
             ->with(['reservation.outlet', 'verifiedBy'])
             ->whereIn('payment_status', ['paid', 'rejected'])
             ->when(in_array($status, ['paid', 'rejected'], true), fn (Builder $q) => $q->where('payment_status', $status))
-            ->when($from !== '', fn (Builder $q) => $q->whereDate('created_at', '>=', $from))
-            ->when($to !== '', fn (Builder $q) => $q->whereDate('created_at', '<=', $to))
             ->when($search !== '', function (Builder $q) use ($search): void {
                 $q->whereHas('reservation', function (Builder $r) use ($search): void {
                     $r->where('reservation_code', 'like', "%{$search}%")
@@ -178,6 +204,7 @@ class FinancePaymentController extends Controller
             'status' => $status,
             'from' => $from,
             'to' => $to,
+            'activePeriod' => $activePeriod,
             'outletId' => $outletId,
         ]);
     }
@@ -194,13 +221,21 @@ class FinancePaymentController extends Controller
         $outletId = $this->resolveOutletId($request);
         $search = trim($filters['q'] ?? '');
         $status = $filters['status'] ?? 'all';
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $activePeriod = $periodService->optionalPeriod($request);
         $from = $filters['from'] ?? '';
         $to = $filters['to'] ?? '';
+        if ($activePeriod !== '' && $from === '' && $to === '') {
+            $pr = $periodService->dateRangeForPeriod($activePeriod);
+            $from = $pr['from'];
+            $to = $pr['to'];
+        }
         $rows = $this->scopePaymentOutlets(Payment::with(['reservation.outlet', 'verifiedBy']), $request, $outletId)
             ->whereIn('payment_status', ['paid', 'rejected'])
             ->when(in_array($status, ['paid', 'rejected'], true), fn (Builder $q) => $q->where('payment_status', $status))
-            ->when($from !== '', fn (Builder $q) => $q->whereDate('created_at', '>=', $from))
-            ->when($to !== '', fn (Builder $q) => $q->whereDate('created_at', '<=', $to))
+            ->when($status === 'paid', fn (Builder $q) => $q->whereHas('reservation', fn (Builder $r) => $r->where('reservation_status', '<>', 'cancelled')))
+            ->when($from !== '', fn (Builder $q) => $q->whereRaw('DATE(COALESCE(verified_at, created_at)) >= ?', [$from]))
+            ->when($to !== '', fn (Builder $q) => $q->whereRaw('DATE(COALESCE(verified_at, created_at)) <= ?', [$to]))
             ->when($search !== '', function (Builder $q) use ($search): void {
                 $q->whereHas('reservation', fn (Builder $r) => $r
                     ->where('reservation_code', 'like', "%{$search}%")
@@ -251,6 +286,8 @@ class FinancePaymentController extends Controller
         ]);
         $data = $this->buildReportData($request);
         $rows = $this->scopePaymentOutlets(Payment::with(['reservation.outlet', 'verifiedBy']), $request, $data['outletId'])
+            ->where('payment_status', 'paid')
+            ->whereHas('reservation', fn (Builder $r) => $r->where('reservation_status', '<>', 'cancelled'))
             ->whereBetween(DB::raw('DATE(COALESCE(verified_at, created_at))'), [$data['rangeStart']->toDateString(), $data['rangeEnd']->toDateString()])
             ->orderByRaw('COALESCE(verified_at, created_at) DESC')
             ->get();
@@ -303,6 +340,11 @@ class FinancePaymentController extends Controller
             }
             if ($reservation->reservation_status !== 'pending_payment') {
                 throw ValidationException::withMessages(['payment' => 'Reservasi ini tidak lagi menunggu pembayaran.']);
+            }
+            $tz = config('reservation.timezone', 'Asia/Jakarta');
+            $endAt = Carbon::parse($reservation->reservation_date->toDateString() . ' ' . $reservation->end_time, $tz);
+            if ($endAt->isPast()) {
+                throw ValidationException::withMessages(['payment' => 'Jadwal reservasi ini sudah berlalu. Tolak bukti pembayaran untuk memindahkannya ke riwayat.']);
             }
             if ($reservation->cancellationRequests()->where('status', 'pending')->exists()) {
                 throw ValidationException::withMessages(['payment' => 'Pembatalan sedang menunggu keputusan Manager.']);
@@ -367,7 +409,8 @@ class FinancePaymentController extends Controller
     public function reject(Request $request, Payment $payment): RedirectResponse
     {
         $data = $request->validate(['rejection_reason' => ['required', 'string', 'max:1000']]);
-        DB::transaction(function () use ($request, $payment, $data): void {
+        $canReupload = false;
+        DB::transaction(function () use ($request, $payment, $data, &$canReupload): void {
             $locked = Payment::whereKey($payment->getKey())->lockForUpdate()->firstOrFail();
             if ($locked->payment_status !== 'pending_verification') {
                 throw ValidationException::withMessages(['payment' => 'Pembayaran ini sudah diproses sebelumnya.']);
@@ -380,8 +423,20 @@ class FinancePaymentController extends Controller
                 'verified_at' => now(),
                 'rejection_reason' => $data['rejection_reason'],
             ]);
-            // Beri kesempatan unggah ulang selama batas pembayaran standar; lewat itu meja dilepas otomatis.
-            $reservation->update(['payment_due_at' => now()->addMinutes($this->settings->paymentWindowMinutes())]);
+
+            $tz = config('reservation.timezone', 'Asia/Jakarta');
+            $endAt = Carbon::parse($reservation->reservation_date->toDateString() . ' ' . $reservation->end_time, $tz);
+            $isStillActivePending = $reservation->reservation_status === 'pending_payment'
+                && (! $reservation->payment_due_at || $reservation->payment_due_at->isFuture())
+                && $endAt->isFuture()
+                && ! $reservation->cancellationRequests()->where('status', 'pending')->exists()
+                && $this->availability->areReservationTablesStillAvailable($reservation);
+
+            if ($isStillActivePending) {
+                // Beri kesempatan unggah ulang selama batas pembayaran standar; lewat itu meja dilepas otomatis.
+                $reservation->update(['payment_due_at' => now()->addMinutes($this->settings->paymentWindowMinutes())]);
+                $canReupload = true;
+            }
 
             AuditLog::create([
                 'users_id' => $request->user()?->users_id,
@@ -401,7 +456,9 @@ class FinancePaymentController extends Controller
 
         return $this->redirectAfterVerification(
             $request,
-            'Bukti ditolak dan dipindahkan ke Riwayat pembayaran. Pelanggan dapat mengunggah ulang bukti pembayaran.',
+            $canReupload
+                ? 'Bukti ditolak dan dipindahkan ke Riwayat pembayaran. Pelanggan dapat mengunggah ulang bukti pembayaran.'
+                : 'Bukti ditolak dan dipindahkan ke Riwayat pembayaran.',
         );
     }
 
@@ -506,21 +563,31 @@ class FinancePaymentController extends Controller
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
         ]);
-        $period = (string) $request->query('period', '7');
-        $days = match ($period) {
-            'today' => 0,
-            '30' => 29,
-            default => 6,
-        };
+        $period = (string) $request->query('period', 'weekly');
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
         $today = now('Asia/Jakarta')->startOfDay();
         $customFrom = $validated['from'] ?? ($validated['to'] ?? '');
         $customTo = $validated['to'] ?? ($validated['from'] ?? '');
-        $rangeStart = $customFrom !== ''
-            ? Carbon::createFromFormat('Y-m-d', $customFrom, 'Asia/Jakarta')->startOfDay()
-            : $today->copy()->subDays($days);
-        $rangeEnd = $customTo !== ''
-            ? Carbon::createFromFormat('Y-m-d', $customTo, 'Asia/Jakarta')->endOfDay()
-            : $today->copy()->endOfDay();
+
+        if ($customFrom !== '') {
+            $rangeStart = Carbon::createFromFormat('Y-m-d', $customFrom, 'Asia/Jakarta')->startOfDay();
+            $rangeEnd = Carbon::createFromFormat('Y-m-d', $customTo, 'Asia/Jakarta')->endOfDay();
+            $chartPeriod = 'weekly';
+        } elseif (in_array($period, ['weekly', 'monthly', 'yearly'], true)) {
+            $pr = $periodService->dateRangeForPeriod($period);
+            $rangeStart = $pr['start'];
+            $rangeEnd = $pr['end'];
+            $chartPeriod = $period;
+        } else {
+            $days = match ($period) {
+                'today' => 0,
+                '30' => 29,
+                default => 6,
+            };
+            $rangeStart = $today->copy()->subDays($days);
+            $rangeEnd = $today->copy()->endOfDay();
+            $chartPeriod = $period === '30' ? 'monthly' : 'weekly';
+        }
         $fromDate = $rangeStart;
 
         $baseOutlet = fn (): Builder => $this->scopePaymentOutlets(Payment::query(), $request, $outletId);
@@ -533,43 +600,122 @@ class FinancePaymentController extends Controller
         $verifiedRevenue = (float) (clone $paidInPeriod)->sum('amount');
         $paidCount = (clone $paidInPeriod)->count();
         $pendingCount = $baseOutlet()->where('payment_status', 'pending_verification')->count();
-        $rejectedCount = $baseOutlet()->where('payment_status', 'rejected')->count();
-
-        // 7-day bar chart
-        $chartFrom = $today->copy()->startOfWeek(Carbon::MONDAY);
-        $chartTo = $chartFrom->copy()->addDays(6)->endOfDay();
-        $perDay = $baseOutlet()
-            ->where('payment_status', 'paid')
-            ->whereBetween(DB::raw('DATE(COALESCE(verified_at, created_at))'), [$chartFrom->toDateString(), $chartTo->toDateString()])
-            ->whereHas('reservation', fn (Builder $r) => $r->where('reservation_status', '<>', 'cancelled'))
-            ->selectRaw('DATE(COALESCE(verified_at, created_at)) as day, SUM(amount) as total')
-            ->groupByRaw('DATE(COALESCE(verified_at, created_at))')
-            ->pluck('total', 'day');
-
-        $bars = [];
-        $maxBar = 1.0;
-        for ($i = 0; $i < 7; $i++) {
-            $date = $chartFrom->copy()->addDays($i);
-            $val = (float) ($perDay[$date->toDateString()] ?? 0);
-            if ($val > $maxBar) {
-                $maxBar = $val;
-            }
-            $bars[] = [
-                'iso_day' => $date->dayOfWeekIso,
-                'day' => $date->copy()->locale(app()->getLocale())->translatedFormat('D'),
-                'date' => $date->format('d/m'),
-                'full_date' => $date->toDateString(),
-                'value' => $val,
-                'short' => $this->rupiahShort($val, false),
-                'is_today' => $date->isToday(),
-            ];
-        }
-        foreach ($bars as &$bar) {
-            $bar['height_pct'] = $bar['value'] > 0 ? max(14, (int) round(($bar['value'] / $maxBar) * 100)) : 8;
-        }
-        unset($bar);
+        $rejectedCount = $baseOutlet()
+            ->where('payment_status', 'rejected')
+            ->whereBetween(DB::raw('DATE(COALESCE(verified_at, created_at))'), [$rangeStart->toDateString(), $rangeEnd->toDateString()])
+            ->count();
 
         $outlets = $this->outletsFor($request, ['outlets_id', 'name', 'code']);
+        $effectiveOutletIds = $outletId !== null
+            ? [$outletId]
+            : $outlets->pluck('outlets_id')->map(fn ($id) => (int) $id)->all();
+
+        $chartFrom = $rangeStart->copy();
+        $chartTo = $rangeEnd->copy();
+        $isEn = app()->getLocale() === 'en';
+        $bars = [];
+
+        if ($customFrom === '' && in_array($period, ['weekly', 'monthly', 'yearly'], true)) {
+            $pStats = $periodService->paymentStats($effectiveOutletIds, $chartPeriod);
+            $maxBar = max(1.0, (float) collect($pStats['bars'])->max('value'));
+            foreach ($pStats['bars'] as $b) {
+                $val = (float) ($b['value'] ?? 0);
+                $bars[] = [
+                    'day' => $b['day'],
+                    'date' => $b['date'],
+                    'full_date' => $b['full_date'],
+                    'value' => $val,
+                    'short' => $this->rupiahShort($val, false),
+                    'is_today' => $val > 0 && $val >= $maxBar,
+                    'height_pct' => $val > 0 ? max(14, (int) round(($val / $maxBar) * 100)) : 8,
+                ];
+            }
+        } else {
+            $perDay = (clone $paidInPeriod)
+                ->selectRaw('DATE(COALESCE(verified_at, created_at)) as day, SUM(amount) as total')
+                ->groupByRaw('DATE(COALESCE(verified_at, created_at))')
+                ->pluck('total', 'day');
+            $spanDays = (int) $rangeStart->copy()->startOfDay()->diffInDays($rangeEnd->copy()->startOfDay()) + 1;
+            $maxBar = 1.0;
+
+            if ($spanDays <= 14) {
+                for ($i = 0; $i < $spanDays; $i++) {
+                    $d = $rangeStart->copy()->addDays($i);
+                    $val = (float) ($perDay[$d->toDateString()] ?? 0);
+                    $maxBar = max($maxBar, $val);
+                    $bars[] = [
+                        'day' => $d->copy()->locale(app()->getLocale())->translatedFormat('D'),
+                        'date' => $d->format('d/m'),
+                        'full_date' => $d->toDateString(),
+                        'value' => $val,
+                        'short' => $this->rupiahShort($val, false),
+                    ];
+                }
+            } elseif ($spanDays <= 62) {
+                $cursor = $rangeStart->copy()->startOfDay();
+                $endDay = $rangeEnd->copy()->startOfDay();
+                $wk = 1;
+                while ($cursor->lte($endDay)) {
+                    $bucketEnd = $cursor->copy()->addDays(6);
+                    if ($bucketEnd->gt($endDay)) {
+                        $bucketEnd = $endDay->copy();
+                    }
+                    $val = 0.0;
+                    $d = $cursor->copy();
+                    while ($d->lte($bucketEnd)) {
+                        $val += (float) ($perDay[$d->toDateString()] ?? 0);
+                        $d->addDay();
+                    }
+                    $maxBar = max($maxBar, $val);
+                    $bars[] = [
+                        'day' => ($isEn ? 'Wk ' : 'Mgg ') . $wk,
+                        'date' => $cursor->format('d/m') . '–' . $bucketEnd->format('d/m'),
+                        'full_date' => $cursor->toDateString() . '..' . $bucketEnd->toDateString(),
+                        'value' => $val,
+                        'short' => $this->rupiahShort($val, false),
+                    ];
+                    $cursor = $bucketEnd->copy()->addDay();
+                    $wk++;
+                }
+            } else {
+                $cursor = $rangeStart->copy()->startOfMonth();
+                $endMonth = $rangeEnd->copy()->startOfMonth();
+                while ($cursor->lte($endMonth)) {
+                    $mStart = $cursor->copy()->startOfMonth()->toDateString();
+                    $mEnd = $cursor->copy()->endOfMonth()->toDateString();
+                    $val = 0.0;
+                    foreach ($perDay as $dayStr => $amt) {
+                        if ($dayStr >= $mStart && $dayStr <= $mEnd) {
+                            $val += (float) $amt;
+                        }
+                    }
+                    $maxBar = max($maxBar, $val);
+                    $bars[] = [
+                        'day' => $cursor->copy()->locale(app()->getLocale())->translatedFormat('M'),
+                        'date' => (string) $cursor->year,
+                        'full_date' => $cursor->format('Y-m'),
+                        'value' => $val,
+                        'short' => $this->rupiahShort($val, false),
+                    ];
+                    $cursor->addMonth();
+                }
+            }
+
+            foreach ($bars as &$bar) {
+                $bar['is_today'] = $bar['value'] > 0 && $bar['value'] >= $maxBar;
+                $bar['height_pct'] = $bar['value'] > 0 ? max(14, (int) round(($bar['value'] / $maxBar) * 100)) : 8;
+            }
+            unset($bar);
+        }
+
+        $chartTrendLabel = $customFrom !== ''
+            ? ($isEn ? 'Custom date range' : 'Rentang tanggal pilihan')
+            : match ($period) {
+                'today' => $isEn ? 'Daily trend' : 'Tren harian',
+                'monthly', '30' => $isEn ? 'Monthly trend' : 'Tren bulanan',
+                'yearly' => $isEn ? 'Yearly trend' : 'Tren tahunan',
+                default => __('finance.weekly_trend'),
+            };
         $outletSummary = $outlets
             ->when($outletId !== null, fn ($c) => $c->where('outlets_id', $outletId))
             ->map(function (Outlet $outlet) use ($rangeStart, $rangeEnd): array {
@@ -590,8 +736,9 @@ class FinancePaymentController extends Controller
 
         $recentTransactions = $baseOutlet()
             ->with(['reservation.outlet'])
-            ->latest('created_at')
-            ->latest('payments_id')
+            ->whereBetween(DB::raw('DATE(COALESCE(verified_at, created_at))'), [$rangeStart->toDateString(), $rangeEnd->toDateString()])
+            ->orderByRaw('COALESCE(verified_at, created_at) DESC')
+            ->orderByDesc('payments_id')
             ->limit(8)
             ->get();
 
@@ -603,6 +750,7 @@ class FinancePaymentController extends Controller
             'rangeEnd' => $rangeEnd,
             'chartFrom' => $chartFrom,
             'chartTo' => $chartTo,
+            'chartTrendLabel' => $chartTrendLabel,
             'customFrom' => $validated['from'] ?? '',
             'customTo' => $validated['to'] ?? '',
             'outlets' => $outlets,
@@ -620,13 +768,13 @@ class FinancePaymentController extends Controller
     {
         $prefix = $withPrefix ? 'Rp' : '';
         if ($amount >= 1_000_000_000) {
-            return $prefix . number_format($amount / 1_000_000_000, 1, ',', '.') . ($withPrefix ? ' M' : '');
+            return $prefix . number_format($amount / 1_000_000_000, 1, ',', '.') . ($withPrefix ? ' M' : 'M');
         }
         if ($amount >= 1_000_000) {
-            return $prefix . number_format($amount / 1_000_000, 1, ',', '.') . ($withPrefix ? ' jt' : '');
+            return $prefix . number_format($amount / 1_000_000, 1, ',', '.') . ($withPrefix ? ' jt' : 'jt');
         }
         if ($amount >= 1_000) {
-            return $prefix . number_format($amount / 1_000, 0, ',', '.') . ($withPrefix ? ' rb' : '');
+            return $prefix . number_format($amount / 1_000, 0, ',', '.') . ($withPrefix ? ' rb' : 'rb');
         }
 
         return $prefix . number_format($amount, 0, ',', '.');

@@ -27,7 +27,7 @@ class ReservationController extends Controller
         $outletsQuery = Outlet::where('is_active', true)->ordered();
         app(OutletAccess::class)->scope($outletsQuery, $request->user());
         $outlets = $outletsQuery->get();
-        if ($filters['outlet'] === 'all' && $outlets->count() === 1) {
+        if ($filters['outlet'] === 'all' && $outlets->count() === 1 && $filters['allowed_outlet_ids'] !== null && count($filters['allowed_outlet_ids']) === 1) {
             $filters['outlet'] = (string) $outlets->first()->outlets_id;
         }
         $activeOutletIds = $outlets->pluck('outlets_id')->map(fn ($id) => (int) $id)->all();
@@ -62,7 +62,7 @@ class ReservationController extends Controller
             'total' => (clone $base)->count(),
             'waiting' => (clone $base)->where('reservation_status', 'pending_payment')->count(),
             'confirmed' => (clone $base)->whereIn('reservation_status', ['confirmed', 'partially_arrived', 'checked_in', 'completed'])->count(),
-            'arrived' => (clone $base)->whereIn('reservation_status', ['checked_in', 'completed'])->count(),
+            'arrived' => (clone $base)->whereIn('reservation_status', ['partially_arrived', 'checked_in', 'completed'])->count(),
         ];
 
         $reservations = $this->applyFilters(clone $base, $filters)
@@ -172,10 +172,21 @@ class ReservationController extends Controller
             abort_if(isset($filters['outlet']) && $filters['outlet'] !== 'all' && ! in_array((int) $filters['outlet'], $allowedOutletIds, true), 404);
         }
 
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $activePeriod = $periodService->optionalPeriod($request);
+        $from = $filters['from'] ?? ($filters['date'] ?? '');
+        $to = $filters['to'] ?? ($filters['date'] ?? '');
+        if ($activePeriod !== '' && $from === '' && $to === '') {
+            $pr = $periodService->dateRangeForPeriod($activePeriod);
+            $from = $pr['from'];
+            $to = $pr['to'];
+        }
+
         return [
             'date' => $filters['date'] ?? '',
-            'from' => $filters['from'] ?? ($filters['date'] ?? ''),
-            'to' => $filters['to'] ?? ($filters['date'] ?? ''),
+            'from' => $from,
+            'to' => $to,
+            'period' => $activePeriod,
             'outlet' => $filters['outlet'] ?? 'all',
             'allowed_outlet_ids' => $allowedOutletIds,
             'status' => $filters['status'] ?? 'all',

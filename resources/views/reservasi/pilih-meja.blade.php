@@ -480,7 +480,9 @@
             rowWrap.appendChild(badge);
 
             const grid = document.createElement('div');
-            grid.className = 'grid flex-1 grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-7';
+            grid.className = isSeatMode
+                ? 'grid flex-1 grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8'
+                : 'grid flex-1 grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-7';
 
             rowItems.forEach(t => {
                 const btn = document.createElement('button');
@@ -1005,14 +1007,15 @@
                 const data = await response.json();
                 if (requestId !== availabilityRequest) return;
 
-                // Seat-booking mode: update remaining_seats on seat table options
-                if (data.seat_table_data && Object.keys(data.seat_table_data).length > 0) {
+                // Seat-booking mode: update remaining_seats on ALL seat options (including 0/full)
+                if (data.allows_seat_booking || (data.seat_table_data && Object.keys(data.seat_table_data).length > 0)) {
+                    const seatMap = data.seat_table_data || {};
                     seatTableSelect?.querySelectorAll('option[data-remaining]').forEach(opt => {
                         const tid = opt.value;
-                        if (tid && data.seat_table_data[tid] !== undefined) {
-                            const rem = data.seat_table_data[tid];
+                        if (tid) {
+                            const rem = seatMap[tid] !== undefined ? Number(seatMap[tid]) : 0;
                             const cap = parseInt(opt.dataset.capacity || '0', 10);
-                            opt.dataset.remaining = rem;
+                            opt.dataset.remaining = String(rem);
                             opt.textContent = `${opt.textContent.split('—')[0].trim()} — sisa ${rem} dari ${cap} kursi`;
                             opt.disabled = rem <= 0;
                             if (seatAllocations.has(tid)) {

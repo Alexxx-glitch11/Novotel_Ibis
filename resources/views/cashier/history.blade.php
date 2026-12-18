@@ -10,6 +10,7 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-2.5">
+        @include('partials.period-quick-filter', ['activePeriod' => $activePeriod ?? ''])
         <span class="cashier-outlet-badge">{{ $activeOutlet?->name ?? 'Semua outlet' }}</span>
         <a href="{{ route('cashier.history.export', request()->query()) }}"
            class="cashier-btn cashier-btn-outline" style="min-height:42px;">

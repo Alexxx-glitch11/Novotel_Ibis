@@ -74,46 +74,99 @@ class ContentController extends Controller
         $old = $this->snapshot($outletContent->load('outlet'));
         $previousTitle = $outletContent->title;
         $data = $this->validated($request);
+
+        $breakingChange = (int) $data['outlets_id'] !== (int) $outletContent->outlets_id
+            || $data['content_type'] !== $outletContent->content_type
+            || ($outletContent->uses_custom_layout && empty($data['uses_custom_layout']));
+        if ($breakingChange && $outletContent->hasActiveBookings()) {
+            return back()->withInput()->with('error', "Konten '{$outletContent->title}' masih memiliki reservasi atau hold aktif sehingga outlet, tipe konten, dan mode denah custom tidak dapat diubah.");
+        }
+
         $oldImagePath = $outletContent->image_path;
+        $oldFloorPlanPath = $outletContent->custom_floor_plan_path;
         if ($request->hasFile('image')) $data['image_path'] = $images->store($request->file('image'), 'outlet-content');
         if ($request->hasFile('custom_floor_plan')) $data['custom_floor_plan_path'] = $request->file('custom_floor_plan')->store('event-floorplans', 'public');
         unset($data['image'], $data['custom_floor_plan']);
         DB::transaction(function () use ($outletContent, $data, $request, $audit, $old, $previousTitle): void {
+            $outletChanged = (int) $data['outlets_id'] !== (int) $outletContent->outlets_id;
             $outletContent->update($data);
+            if ($outletChanged) {
+                \App\Models\Table::where('outlet_contents_id', $outletContent->outlet_contents_id)
+                    ->update(['outlets_id' => $outletContent->outlets_id, 'areas_id' => null]);
+            }
+            $outletContent->syncSeatBookingMode();
             $outletContent->syncPromotionMenuItem($previousTitle);
             $audit->record($request, 'admin_outlet_content_updated', 'outlet_content', $outletContent->outlet_contents_id, $old, $this->snapshot($outletContent->fresh()->load('outlet')));
         });
         if ($request->hasFile('image') && $oldImagePath) Storage::disk('public')->delete($oldImagePath);
+        if ($request->hasFile('custom_floor_plan') && $oldFloorPlanPath) Storage::disk('public')->delete($oldFloorPlanPath);
 
         return redirect()->route('admin.content.index', ['selected' => $outletContent->outlet_contents_id])->with('success', 'Konten berhasil diperbarui.');
     }
 
     public function destroy(Request $request, OutletContent $outletContent, AdminAuditLogger $audit): RedirectResponse
     {
-        if (Reservation::where('outlet_contents_id', $outletContent->outlet_contents_id)->exists()) {
-            $old = $this->snapshot($outletContent->load('outlet'));
-            $outletContent->update(['status' => 'inactive']);
-            $audit->record($request, 'admin_outlet_content_updated', 'outlet_content', $outletContent->outlet_contents_id, $old, $this->snapshot($outletContent->fresh()->load('outlet')));
-
+        if ($outletContent->hasActiveBookings()) {
             return redirect()
                 ->route('admin.content.index')
-                ->with('success', 'Konten sudah digunakan pada transaksi reservasi, sehingga statusnya dinonaktifkan.');
+                ->with('error', "Konten '{$outletContent->title}' masih memiliki reservasi atau hold aktif sehingga tidak dapat dihapus.");
         }
 
         $old = $this->snapshot($outletContent->load('outlet'));
         DB::transaction(function () use ($outletContent, $old, $request, $audit): void {
-            if ($outletContent->image_path && Storage::disk('public')->exists($outletContent->image_path)) {
-                Storage::disk('public')->delete($outletContent->image_path);
-            }
             $id = (int) $outletContent->outlet_contents_id;
-            $outletContent->delete();
+            $outletContent->safeDelete();
             $audit->record($request, 'admin_outlet_content_deleted', 'outlet_content', $id, $old, null);
         });
 
         return redirect()->route('admin.content.index')->with('success', 'Konten promosi/acara berhasil dihapus.');
     }
 
-    public function storeCustomTable(Request $request, OutletContent $outletContent): RedirectResponse
+    public function bulkDestroy(Request $request, AdminAuditLogger $audit): RedirectResponse
+    {
+        $data = $request->validate([
+            'content_ids' => ['required', 'array', 'min:1'],
+            'content_ids.*' => ['required', 'integer'],
+        ], [
+            'content_ids.required' => 'Pilih minimal satu event/promosi untuk dihapus.',
+        ]);
+
+        $contents = OutletContent::with('outlet')->whereIn('outlet_contents_id', $data['content_ids'])->get();
+        if ($contents->isEmpty()) {
+            return back()->with('error', 'Konten yang dipilih tidak ditemukan.');
+        }
+
+        $deleted = 0;
+        $skipped = 0;
+
+        DB::transaction(function () use ($contents, $request, $audit, &$deleted, &$skipped): void {
+            foreach ($contents as $outletContent) {
+                if ($outletContent->hasActiveBookings()) {
+                    $skipped++;
+                    continue;
+                }
+
+                $old = $this->snapshot($outletContent);
+                $id = (int) $outletContent->outlet_contents_id;
+                $outletContent->safeDelete();
+                $audit->record($request, 'admin_outlet_content_deleted', 'outlet_content', $id, $old, null);
+                $deleted++;
+            }
+        });
+
+        if ($deleted === 0) {
+            return back()->with('error', 'Semua konten yang dipilih masih memiliki reservasi aktif sehingga tidak dapat dihapus.');
+        }
+
+        $parts = ["{$deleted} event/promosi berhasil dihapus"];
+        if ($skipped > 0) {
+            $parts[] = "{$skipped} dilewati karena masih memiliki reservasi aktif";
+        }
+
+        return back()->with('success', implode(', ', $parts) . '.');
+    }
+
+    public function storeCustomTable(Request $request, OutletContent $outletContent, AdminAuditLogger $audit): RedirectResponse
     {
         abort_unless($outletContent->content_type === 'event', 404);
 
@@ -121,20 +174,31 @@ class ContentController extends Controller
             'table_code' => ['required', 'string', 'max:255'],
             'capacity' => ['required', 'integer', 'min:1', 'max:100'],
             'min_capacity' => ['nullable', 'integer', 'min:1', 'lte:capacity'],
+            'booking_unit' => ['nullable', Rule::in([\App\Models\Table::UNIT_TABLE, \App\Models\Table::UNIT_SEAT])],
         ]);
 
-        $result = $outletContent->createCustomTables(
-            $data['table_code'],
-            (int) $data['capacity'],
-            (int) ($data['min_capacity'] ?? 1),
-        );
+        $result = DB::transaction(function () use ($outletContent, $data, $request, $audit): array {
+            $res = $outletContent->createCustomTables(
+                $data['table_code'],
+                (int) $data['capacity'],
+                (int) ($data['min_capacity'] ?? 1),
+                50,
+                50,
+                $data['booking_unit'] ?? null,
+            );
+            if ($res['ok']) {
+                $audit->record($request, 'admin_event_custom_tables_created', 'outlet_content', (int) $outletContent->outlet_contents_id, null, [
+                    'table_code' => $data['table_code'],
+                    'created' => $res['created'],
+                    'booking_unit' => $data['booking_unit'] ?? null,
+                ]);
+            }
+
+            return $res;
+        });
 
         if (! $result['ok']) {
             return back()->withErrors(['table_code' => $result['error']])->withInput();
-        }
-
-        if (! $outletContent->uses_custom_layout) {
-            $outletContent->update(['uses_custom_layout' => true]);
         }
 
         $msg = $result['created'] === 1
@@ -144,25 +208,40 @@ class ContentController extends Controller
         return redirect()->route('admin.content.index', ['selected' => $outletContent->outlet_contents_id])->with('success', $msg);
     }
 
-    public function destroyCustomTable(OutletContent $outletContent, \App\Models\Table $table): RedirectResponse
+    public function destroyCustomTable(Request $request, OutletContent $outletContent, \App\Models\Table $table, AdminAuditLogger $audit): RedirectResponse
     {
         abort_unless((int) $table->outlet_contents_id === (int) $outletContent->outlet_contents_id, 404);
 
-        if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
-            $table->update(['is_active' => false]);
-            return back()->with('success', "Meja {$table->table_code} sudah punya riwayat reservasi sehingga dinonaktifkan.");
+        if ($table->hasActiveBookings()) {
+            return back()->with('error', "Meja/kursi {$table->table_code} sedang digunakan pada reservasi atau hold aktif sehingga tidak dapat dihapus.");
         }
 
-        $table->delete();
-        return back()->with('success', "Meja custom {$table->table_code} dihapus.");
+        $old = ['table_code' => $table->table_code, 'booking_unit' => $table->booking_unit, 'capacity' => $table->capacity];
+        $tableId = (int) $table->tables_id;
+        DB::transaction(function () use ($table, $outletContent, $request, $audit, $old, $tableId): void {
+            if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
+                $table->update(['is_active' => false]);
+                $table->delete();
+            } else {
+                $table->forceDelete();
+            }
+            $outletContent->syncSeatBookingMode();
+            $audit->record($request, 'admin_event_custom_table_deleted', 'table', $tableId, $old, null);
+        });
+
+        return back()->with('success', "Meja/kursi custom {$table->table_code} dihapus.");
     }
 
-    public function destroyCustomFloorPlan(OutletContent $outletContent): RedirectResponse
+    public function destroyCustomFloorPlan(Request $request, OutletContent $outletContent, AdminAuditLogger $audit): RedirectResponse
     {
-        if ($outletContent->custom_floor_plan_path && Storage::disk('public')->exists($outletContent->custom_floor_plan_path)) {
-            Storage::disk('public')->delete($outletContent->custom_floor_plan_path);
+        $oldPath = $outletContent->custom_floor_plan_path;
+        DB::transaction(function () use ($outletContent, $oldPath, $request, $audit): void {
+            $outletContent->update(['custom_floor_plan_path' => null]);
+            $audit->record($request, 'admin_event_floorplan_deleted', 'outlet_content', (int) $outletContent->outlet_contents_id, ['custom_floor_plan_path' => $oldPath], null);
+        });
+        if ($oldPath && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
         }
-        $outletContent->update(['custom_floor_plan_path' => null]);
 
         return back()->with('success', 'Denah custom event dihapus.');
     }
@@ -191,8 +270,10 @@ class ContentController extends Controller
         if ($data['content_type'] === 'event') {
             $data['requires_table'] = $request->boolean('requires_table');
             $data['requires_menu'] = $request->boolean('requires_menu');
-            $data['allows_seat_booking'] = $request->boolean('allows_seat_booking');
             $data['uses_custom_layout'] = $request->boolean('uses_custom_layout');
+            if (! $data['uses_custom_layout']) {
+                $data['allows_seat_booking'] = false;
+            }
         } else {
             $data['requires_table'] = true;
             $data['requires_menu'] = true;

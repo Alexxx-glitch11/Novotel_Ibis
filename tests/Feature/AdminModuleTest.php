@@ -2,13 +2,14 @@
 
 namespace Tests\Feature;
 
-use App\Models\AdminConfigurationChange;
 use App\Models\AuditLog;
 use App\Models\MenuCategory;
 use App\Models\MenuItem;
 use App\Models\Outlet;
 use App\Models\OutletContent;
 use App\Models\User;
+use App\Services\ReservationSettings;
+use Database\Seeders\AdminRolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
@@ -24,14 +25,14 @@ class AdminModuleTest extends TestCase
     {
         parent::setUp();
         app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
-        $role = Role::create(['name' => 'admin', 'guard_name' => 'web']);
+        $this->seed(AdminRolePermissionSeeder::class);
         $this->admin = User::factory()->create(['email' => 'admin@example.test', 'is_active' => true]);
-        $this->admin->assignRole($role);
+        $this->admin->assignRole('admin');
     }
 
     public function test_admin_can_open_all_eight_pages(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
         foreach ([
             'admin.dashboard', 'admin.outlets.index', 'admin.tables.index', 'admin.menu.index',
             'admin.users.index', 'admin.content.index', 'admin.configuration.index', 'admin.audit.index',
@@ -42,17 +43,17 @@ class AdminModuleTest extends TestCase
 
     public function test_routes_require_authentication_and_admin_role(): void
     {
-        $this->get(route('admin.dashboard'))->assertRedirect(route('admin.login'));
-        $managerRole = Role::create(['name' => 'manager', 'guard_name' => 'web']);
-        $manager = User::factory()->create(['email' => 'manager@example.test']);
+        $this->get(route('admin.dashboard'))->assertRedirect(route('login'));
+        $managerRole = Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web']);
+        $manager = User::factory()->create(['email' => 'manager@example.test', 'is_active' => true]);
         $manager->assignRole($managerRole);
 
-        $this->actingAs($manager)->get(route('admin.dashboard'))->assertForbidden();
+        $this->actingAs($manager, 'admin')->get(route('admin.dashboard'))->assertForbidden();
     }
 
     public function test_admin_can_add_outlet_and_area_and_actions_are_audited(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
         $this->post(route('admin.outlets.store'), ['name' => 'Novotel Food Exchange', 'code' => 'NOV', 'address' => 'Hotel'])->assertSessionHasNoErrors();
         $outlet = Outlet::where('code', 'NOV')->firstOrFail();
         $this->post(route('admin.areas.store'), ['outlets_id' => $outlet->outlets_id, 'name' => 'Indoor'])->assertSessionHasNoErrors();
@@ -64,7 +65,7 @@ class AdminModuleTest extends TestCase
 
     public function test_menu_creation_validates_category_and_preserves_audit(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
         $outlet = Outlet::create(['name' => 'Novotel', 'code' => 'NOV', 'is_active' => true]);
         $category = MenuCategory::create(['outlets_id' => $outlet->outlets_id, 'name' => 'Makanan', 'is_active' => true]);
 
@@ -80,7 +81,7 @@ class AdminModuleTest extends TestCase
 
     public function test_table_create_and_update_persist_master_data(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
         $outlet = Outlet::create(['name' => 'Novotel', 'code' => 'NOV', 'is_active' => true]);
         $area = \App\Models\Area::create(['outlets_id' => $outlet->outlets_id, 'name' => 'Indoor', 'is_active' => true]);
         $this->post(route('admin.tables.store'), [
@@ -100,10 +101,12 @@ class AdminModuleTest extends TestCase
 
     public function test_admin_user_creation_hashes_password_and_does_not_log_it(): void
     {
-        $this->actingAs($this->admin);
-        $role = Role::create(['name' => 'finance', 'guard_name' => 'web']);
+        $this->actingAs($this->admin, 'admin');
+        $outlet = Outlet::create(['name' => 'Novotel', 'code' => 'NOV', 'is_active' => true]);
+        $role = Role::firstOrCreate(['name' => 'finance', 'guard_name' => 'web']);
         $this->post(route('admin.users.store'), [
             'name' => 'Finance User', 'email' => 'finance@example.test', 'role_id' => $role->id,
+            'outlets_id' => [$outlet->outlets_id],
             'password' => 'Strong-test-password-2026', 'password_confirmation' => 'Strong-test-password-2026',
         ])->assertSessionHasNoErrors();
 
@@ -115,7 +118,7 @@ class AdminModuleTest extends TestCase
 
     public function test_content_create_and_audit_filters_use_database_records(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
         $outlet = Outlet::create(['name' => 'ibis', 'code' => 'IBS', 'is_active' => true]);
         $this->post(route('admin.content.store'), [
             'outlets_id' => $outlet->outlets_id, 'content_type' => 'promotion', 'title' => 'Weekend Seafood',
@@ -127,14 +130,20 @@ class AdminModuleTest extends TestCase
         $this->get(route('admin.audit.index', ['q' => 'Weekend Seafood']))->assertOk()->assertSee('Weekend Seafood');
     }
 
-    public function test_configuration_is_saved_as_pending_proposal_without_applying_business_rules(): void
+    public function test_configuration_updates_operational_rules_and_is_audited(): void
     {
-        $this->actingAs($this->admin)->post(route('admin.configuration.store'), ['hold_minutes' => 15])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin, 'admin')->post(route('admin.configuration.store'), [
+            'hold_minutes' => 15,
+            'duration_minutes' => 120,
+            'max_guests' => 24,
+            'photo_retention_days' => 90,
+        ])->assertSessionHasNoErrors();
 
-        $change = AdminConfigurationChange::where('config_key', 'hold_minutes')->firstOrFail();
-        $this->assertSame('pending', $change->status);
-        $this->assertSame(15, $change->proposed_value['value']);
-        $this->assertSame(10, config('reservation.hold_minutes'));
-        $this->assertDatabaseHas('audit_logs', ['action' => 'admin_configuration_proposed', 'entity_id' => $change->id]);
+        $settings = app(ReservationSettings::class);
+        $this->assertSame(15, $settings->holdMinutes());
+        $this->assertSame(120, $settings->durationMinutes());
+        $this->assertSame(24, $settings->maxGuests());
+        $this->assertSame(90, $settings->photoRetentionDays());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'admin_configuration_updated', 'entity_type' => 'app_setting']);
     }
 }

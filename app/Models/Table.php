@@ -5,9 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Table extends Model
 {
+    use SoftDeletes;
     public const VISIBILITY_PUBLIC = 'public';
     public const VISIBILITY_EVENT_ONLY = 'event_only';
     public const VISIBILITY_BOTH = 'both';
@@ -62,7 +64,7 @@ class Table extends Model
 
     public function eventContent(): BelongsTo
     {
-        return $this->belongsTo(OutletContent::class, 'outlet_contents_id', 'outlet_contents_id');
+        return $this->belongsTo(OutletContent::class, 'outlet_contents_id', 'outlet_contents_id')->withTrashed();
     }
 
     public function reservations(): BelongsToMany
@@ -73,6 +75,52 @@ class Table extends Model
     public function reservationHolds(): BelongsToMany
     {
         return $this->belongsToMany(ReservationHold::class, 'reservation_hold_items', 'tables_id', 'reservation_holds_id');
+    }
+
+    /**
+     * Reservasi aktif yang masih menahan meja/kursi ini (belum selesai, dibatalkan, no-show, atau kedaluwarsa).
+     */
+    public function hasActiveReservations(): bool
+    {
+        $today = now(config('reservation.timezone', 'Asia/Jakarta'))->toDateString();
+
+        return $this->reservations()
+            ->where(function ($q) use ($today): void {
+                $q->whereIn('reservations.reservation_status', ['partially_arrived', 'checked_in'])
+                    ->orWhere(function ($future) use ($today): void {
+                        $future->whereDate('reservations.reservation_date', '>=', $today)
+                            ->where(function ($s): void {
+                                $s->where('reservations.reservation_status', 'confirmed')
+                                    ->orWhere(function ($p): void {
+                                        $p->where('reservations.reservation_status', 'pending_payment')
+                                            ->where(function ($d): void {
+                                                $d->whereNull('reservations.payment_due_at')
+                                                    ->orWhere('reservations.payment_due_at', '>', now());
+                                            });
+                                    });
+                            });
+                    });
+            })
+            ->exists();
+    }
+
+    /**
+     * Hold sementara yang masih aktif dan belum melewati batas waktu.
+     */
+    public function hasActiveHolds(): bool
+    {
+        return $this->reservationHolds()
+            ->where('reservation_holds.status', 'active')
+            ->where('reservation_holds.expires_at', '>', now())
+            ->exists();
+    }
+
+    /**
+     * True bila meja/kursi sedang terpakai oleh reservasi aktif atau hold aktif.
+     */
+    public function hasActiveBookings(): bool
+    {
+        return $this->hasActiveReservations() || $this->hasActiveHolds();
     }
 
     public function isSeatUnit(): bool
@@ -190,7 +238,13 @@ class Table extends Model
             }
         }
 
-        return $all !== [] ? array_values($all) : [strtoupper(trim($input))];
+        if ($all !== []) {
+            return array_values($all);
+        }
+
+        $fallback = strtoupper(trim($input));
+
+        return preg_match('/[A-Z0-9]/', $fallback) === 1 ? [$fallback] : [];
     }
 
     /** @return list<string> */

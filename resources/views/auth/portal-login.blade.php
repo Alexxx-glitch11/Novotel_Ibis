@@ -13,7 +13,7 @@
 <body class="admin-app admin-login-page">
     <main class="admin-login-card">
         <div class="admin-login-brand">
-            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA">
+            <img src="{{ asset('images/dinea-login-logo.webp') }}?v=2" alt="DINEA">
         </div>
         <p class="admin-eyebrow">RESERVATION MANAGEMENT</p>
         <h1>{{ $title }}</h1>

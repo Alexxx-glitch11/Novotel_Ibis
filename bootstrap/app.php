@@ -41,5 +41,31 @@ return Application::configure(basePath: dirname(__DIR__))
                     ->back(fallback: route('login'))
                     ->withErrors(['session' => 'Halaman sudah kedaluwarsa dan telah dimuat ulang. Silakan ulangi tindakan Anda.']);
             }
+
+            if ($e->getStatusCode() === 405 && ! $request->expectsJson() && $request->isMethod('GET')) {
+                // Jika browser (mis. tombol Back / ganti mode Desktop-Mobile di HP) membuka URL POST lewat GET,
+                // arahkan balik dengan aman tanpa mengeksekusi aksi apa pun.
+                $path = ltrim($request->path(), '/');
+                if (str_contains($path, 'logout')) {
+                    return redirect()->route('login');
+                }
+                if (str_starts_with($path, 'cashier/')) {
+                    return redirect()->route('cashier.dashboard');
+                }
+                if (str_starts_with($path, 'admin/')) {
+                    return redirect()->route('admin.dashboard');
+                }
+                if (str_starts_with($path, 'manager/')) {
+                    return redirect()->route('manager.dashboard');
+                }
+                if (str_starts_with($path, 'finance/')) {
+                    return redirect()->route('finance.dashboard');
+                }
+                if (str_starts_with($path, 'reservasi-saya/')) {
+                    return redirect()->route('guest.reservations');
+                }
+
+                return redirect()->route('home');
+            }
         });
     })->create();

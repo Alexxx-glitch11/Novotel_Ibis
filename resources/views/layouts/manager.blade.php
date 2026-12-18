@@ -33,12 +33,12 @@
         $outletParams = is_scalar($outletQuery) && ctype_digit((string) $outletQuery) ? ['outlet' => $outletQuery] : [];
         $nav = [
             __('manager.nav_manager') => [
-                [__('manager.nav_summary'),       route('manager.dashboard', $outletParams), request()->routeIs('manager.dashboard'), 'dashboard', null, 'layout-dashboard'],
+                [__('manager.nav_summary'),       route('manager.dashboard', $outletParams), request()->routeIs('manager.dashboard'), null, null, 'layout-dashboard'],
                 [__('manager.nav_reservations'),  route('manager.reservations.index', $outletParams), request()->routeIs('manager.reservations.*'), 'reservations', null, 'calendar'],
                 [__('manager.nav_cancellations'), route('manager.cancellations.index', $outletParams), request()->routeIs('manager.cancellations.*'), 'cancellations', 'cancellations', 'x-circle'],
                 [__('manager.nav_rates'),         route('manager.tax-service.index', $outletParams), request()->routeIs('manager.tax-service.*'), null, null, 'percent'],
-                [__('manager.nav_reports'),       route('manager.reports.index', $outletParams), request()->routeIs('manager.reports.*'), 'reports', null, 'bar-chart'],
-                [__('manager.nav_activity'),      route('manager.activities.index', $outletParams), request()->routeIs('manager.activities.*'), 'audit', null, 'activity'],
+                [__('manager.nav_reports'),       route('manager.reports.index', $outletParams), request()->routeIs('manager.reports.*'), null, null, 'bar-chart'],
+                [__('manager.nav_activity'),      route('manager.activities.index', $outletParams), request()->routeIs('manager.activities.*'), null, null, 'activity'],
             ],
             __('manager.nav_outlet_mgmt') => [
                 [__('manager.nav_tables'),  route('manager.tables.index', $outletParams),  request()->routeIs('manager.tables.*'), null, null, 'grid'],
@@ -62,14 +62,14 @@
     @endphp
 
     {{-- Bar atas (HP) --}}
-    <div class="backend-mobile-topbar flex items-center justify-between bg-white px-4 py-3 md:hidden">
-        <div class="flex items-center gap-3">
-            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:44px;width:auto;">
+    <div class="backend-mobile-topbar flex w-full max-w-full items-center justify-between gap-2 bg-white px-4 py-2.5 md:hidden">
+        <div class="flex shrink-0 items-center">
+            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:36px;width:auto;max-width:none;" class="block shrink-0 object-contain">
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex shrink-0 items-center gap-1.5">
             @include('partials.lang-switcher')
             @include('partials.backend-user-pill', ['portalRole' => 'manager'])
-            <button id="sidebar-toggle" type="button" aria-label="{{ __('manager.open_menu') }}" class="grid size-10 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
+            <button id="sidebar-toggle" type="button" aria-label="{{ __('manager.open_menu') }}" class="grid size-10 shrink-0 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
                 <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>
         </div>
@@ -104,7 +104,7 @@
             @include('partials.backend-sidebar-outlet')
         </aside>
 
-        <div class="min-w-0">
+        <div class="flex min-h-screen min-w-0 flex-col">
             {{-- Bar atas (desktop): tanggal, bahasa, avatar --}}
             <header class="backend-topbar hidden h-[70px] items-center justify-end gap-5 bg-white px-10 md:flex">
                 <time class="text-sm text-slate-500">{{ $today }}</time>
@@ -116,9 +116,10 @@
                 </form>
             </header>
 
-            <main class="w-full px-4 py-6 md:px-10 md:py-8">
+            <main class="w-full flex-1 px-4 py-6 md:px-10 md:py-8">
                 @yield('content')
             </main>
+            @include('partials.site-footer')
         </div>
     </div>
 

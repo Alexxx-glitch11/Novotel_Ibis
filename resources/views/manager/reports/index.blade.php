@@ -1,4 +1,8 @@
-@extends('layouts.manager')
+@php
+    $isAdminPortal = request()->routeIs('admin.*');
+    $portalPrefix = $isAdminPortal ? 'admin' : 'manager';
+@endphp
+@extends($isAdminPortal ? 'layouts.admin' : 'layouts.manager')
 
 @section('title', __('manager.report_page_title'))
 
@@ -9,11 +13,14 @@
             <h1 class="text-2xl font-bold tracking-tight text-[#14123f]">{{ __('manager.report_page_title') }}</h1>
             <p class="mt-1 text-xs text-slate-400">{{ __('manager.report_page_help') }}</p>
         </div>
-        <a href="{{ route('manager.reports.export', request()->query()) }}" class="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-[#14123f] px-4 text-xs font-semibold text-white hover:bg-[#0c0a2a]">{{ __('manager.report_export') }}</a>
+        <div class="flex flex-wrap items-center gap-2.5">
+            @include('partials.period-quick-filter', ['activePeriod' => $activePeriod ?? 'weekly', 'includeAll' => false])
+            <a href="{{ route($portalPrefix . '.reports.export', request()->query()) }}" class="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-[#14123f] px-4 text-xs font-semibold text-white hover:bg-[#0c0a2a]">{{ __('manager.report_export') }}</a>
+        </div>
     </div>
 
-    {{-- Filter Bar --}}
-    <form method="GET" action="{{ route('manager.reports.index') }}" class="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto] xl:items-end">
+    {{-- Filter Bar dengan Kalender Dari Tanggal – Sampai Tanggal --}}
+    <form method="GET" action="{{ route($portalPrefix . '.reports.index') }}" class="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[1.15fr_1fr_1fr_0.9fr_auto] xl:items-end">
         {{-- Filter Outlet --}}
         <div class="min-w-0">
             <label class="block text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-1.5">{{ __('manager.report_outlet') }}</label>
@@ -32,17 +39,20 @@
             </div>
         </div>
 
-        {{-- Filter Rentang Tanggal --}}
+        {{-- Kalender Dari Tanggal --}}
         <div class="min-w-0">
-            <label class="block text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-1.5">{{ __('manager.report_date_range') }}</label>
-            <div class="relative">
-                <select name="date_range" class="w-full appearance-none rounded-xl border border-slate-200 bg-[#fbfcfe] px-4 py-2.5 text-xs font-medium text-slate-700 focus:border-indigo-400 focus:outline-none pr-8">
-                    @foreach ($rangeOptions as $value => $label)<option value="{{ $value }}" @selected($selectedRange === $value)>{{ $label }}</option>@endforeach
-                </select>
-                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400">
-                    <svg class="size-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" /></svg>
-                </div>
-            </div>
+            <label class="block text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-1.5">{{ __('finance.from_date') }}</label>
+            <input type="date" name="from" value="{{ $fromDateValue ?? $startDate->toDateString() }}"
+                   aria-label="{{ __('finance.from_date') }}"
+                   class="w-full rounded-xl border border-slate-200 bg-[#fbfcfe] px-3.5 py-2.5 text-xs font-medium text-slate-700 focus:border-indigo-400 focus:bg-white focus:outline-none">
+        </div>
+
+        {{-- Kalender Sampai Tanggal --}}
+        <div class="min-w-0">
+            <label class="block text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-1.5">{{ __('finance.to_date') }}</label>
+            <input type="date" name="to" value="{{ $toDateValue ?? $endDate->toDateString() }}"
+                   aria-label="{{ __('finance.to_date') }}"
+                   class="w-full rounded-xl border border-slate-200 bg-[#fbfcfe] px-3.5 py-2.5 text-xs font-medium text-slate-700 focus:border-indigo-400 focus:bg-white focus:outline-none">
         </div>
 
         {{-- Filter Status Pembayaran --}}
@@ -60,7 +70,7 @@
 
         {{-- Tombol Terapkan --}}
         <div>
-            <button type="submit" class="rounded-xl bg-[#14123f] px-9 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0c0a2a] focus:outline-none">
+            <button type="submit" class="w-full rounded-xl bg-[#14123f] px-7 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0c0a2a] focus:outline-none">
                 {{ __('manager.report_apply') }}
             </button>
         </div>
@@ -96,14 +106,14 @@
         <section class="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm flex flex-col justify-between">
             <div class="flex items-center justify-between">
                 <div>
-                    <h2 class="text-base font-bold text-slate-900">{{ __('manager.report_daily_revenue') }}</h2>
+                    <h2 class="text-base font-bold text-slate-900">{{ $chartHeading ?? __('manager.report_daily_revenue') }}</h2>
                     <p class="mt-0.5 text-xs text-slate-400">{{ $startDate->format('d/m/Y') }} – {{ $endDate->format('d/m/Y') }} · {{ __('manager.report_paid_only') }}</p>
                 </div>
                 <span class="text-base font-bold text-slate-900">{{ $chartTotalText }}</span>
             </div>
 
-            {{-- Visual Bar Chart 7 Hari Single-Hue Data Driven --}}
-            <div class="mt-8 flex h-48 items-end justify-between gap-3 border-b border-slate-100 px-3 pb-2 sm:gap-4 sm:px-6">
+            {{-- Visual Bar Chart Dinamis (Mingguan / Bulanan / Tahunan) --}}
+            <div class="mt-8 flex h-48 items-end justify-between gap-1.5 border-b border-slate-100 px-2 pb-2 sm:gap-3 sm:px-4">
                 @php
                     $maxDailyRev = collect($dailyStats)->max('revenue') ?: 0;
                     $fmtBarShort = fn (float $v): string => $v >= 1_000_000
@@ -119,17 +129,17 @@
                             : ($isPeak ? 'bg-[#21265d]' : 'bg-[#4f46e5]/80 group-hover:bg-[#21265d]');
                         $barPct = $hasRev ? max(12, min(80, (int) round(($stat['percent'] ?? 14) * 0.8))) : 5;
                     @endphp
-                    <div class="group flex h-full flex-1 flex-col items-center justify-end gap-1.5">
-                        <span class="text-[10px] font-medium tabular-nums text-slate-500">{{ $hasRev ? $fmtBarShort((float) $stat['revenue']) : '—' }}</span>
-                        <div class="w-full max-w-[42px] rounded-t-md transition-colors {{ $barColor }}"
+                    <div class="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
+                        <span class="truncate text-[9px] font-medium tabular-nums text-slate-500">{{ $hasRev ? $fmtBarShort((float) $stat['revenue']) : '—' }}</span>
+                        <div class="w-full max-w-[36px] rounded-t-md transition-colors {{ $barColor }}"
                              style="height: {{ $barPct }}%;"
                          title="{{ $stat['day'] }} {{ $stat['full_date'] }}: Rp{{ number_format((float) ($stat['revenue'] ?? 0), 0, ',', '.') }}"></div>
                     </div>
                 @endforeach
             </div>
-            <div class="mt-2.5 flex justify-between gap-3 px-3 sm:gap-4 sm:px-6">
+            <div class="mt-2.5 flex justify-between gap-1.5 px-2 sm:gap-3 sm:px-4">
                 @foreach ($dailyStats as $stat)
-                    <span class="flex-1 text-center text-[11px] font-medium text-slate-500"><span class="block">{{ $stat['day'] }}</span><span class="text-[10px] text-slate-400">{{ $stat['date'] }}</span></span>
+                    <span class="min-w-0 flex-1 text-center text-[10px] font-medium text-slate-500"><span class="block truncate">{{ $stat['day'] }}</span><span class="block truncate text-[9px] text-slate-400">{{ $stat['date'] }}</span></span>
                 @endforeach
             </div>
         </section>
@@ -138,43 +148,21 @@
         <section class="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
             <h2 class="text-base font-bold text-slate-900">{{ __('manager.report_per_outlet') }}</h2>
 
-            <div class="mt-6 space-y-6">
-                {{-- Novotel --}}
-                @php
-                    $novotel = collect($outletBreakdown)->firstWhere('name', 'Novotel') ?? [
-                        'name' => 'Novotel',
-                        'revenue_formatted' => 'Rp16,2 jt',
-                        'percent' => 66,
-                    ];
-                    $ibis = collect($outletBreakdown)->firstWhere('name', 'ibis') ?? [
-                        'name' => 'ibis',
-                        'revenue_formatted' => 'Rp8,4 jt',
-                        'percent' => 34,
-                    ];
-                @endphp
-
-                <div>
-                    <span class="text-xs font-semibold text-slate-700">Novotel</span>
-                    <div class="mt-1 flex items-center justify-between">
-                        <span class="text-base font-bold text-slate-900">{{ $novotel['revenue_formatted'] }}</span>
-                        <span class="text-xs font-semibold text-slate-500">{{ $novotel['percent'] }}%</span>
+            <div class="mt-6 space-y-5">
+                @forelse ($outletBreakdown as $ob)
+                    <div>
+                        <span class="text-xs font-semibold text-slate-700">{{ $ob['name'] }}</span>
+                        <div class="mt-1 flex items-center justify-between">
+                            <span class="text-base font-bold text-slate-900">{{ $ob['revenue_formatted'] }}</span>
+                            <span class="text-xs font-semibold text-slate-500">{{ $ob['percent'] }}%</span>
+                        </div>
+                        <div class="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div class="h-full rounded-full {{ $ob['bar_color'] ?? 'bg-[#14123f]' }}" style="width: {{ $ob['percent'] }}%;"></div>
+                        </div>
                     </div>
-                    <div class="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div class="h-full bg-[#14123f] rounded-full" style="width: {{ $novotel['percent'] }}%;"></div>
-                    </div>
-                </div>
-
-                {{-- ibis --}}
-                <div class="pt-2">
-                    <span class="text-xs font-semibold text-slate-700">ibis</span>
-                    <div class="mt-1 flex items-center justify-between">
-                        <span class="text-base font-bold text-slate-900">{{ $ibis['revenue_formatted'] }}</span>
-                        <span class="text-xs font-semibold text-slate-500">{{ $ibis['percent'] }}%</span>
-                    </div>
-                    <div class="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div class="h-full bg-[#86efac] rounded-full" style="width: {{ $ibis['percent'] }}%;"></div>
-                    </div>
-                </div>
+                @empty
+                    <p class="text-xs text-slate-400">Belum ada data outlet pada periode ini.</p>
+                @endforelse
             </div>
         </section>
     </div>

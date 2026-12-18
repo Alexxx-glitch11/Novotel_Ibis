@@ -6,9 +6,12 @@
         <h1>{{ __('admin.audit_title') }}</h1>
         <p>{{ __('admin.audit_subtitle') }}</p>
     </header>
-    <a href="{{ route('admin.audit.export', request()->query()) }}" class="admin-button admin-outline shrink-0">
-        {{ __('admin.export_csv') }}
-    </a>
+    <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+        @include('partials.period-quick-filter', ['activePeriod' => $filters['period'] ?? ''])
+        <a href="{{ route('admin.audit.export', request()->query()) }}" class="admin-button admin-outline shrink-0">
+            {{ __('admin.export_csv') }}
+        </a>
+    </div>
 </div>
 
 <section class="mb-6 rounded-2xl border border-[#e0e5f0] bg-white p-4">

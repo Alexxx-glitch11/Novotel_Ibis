@@ -84,6 +84,22 @@
     </div>
 </section>
 
+{{-- Statistik Pembayaran Mingguan / Bulanan / Tahunan --}}
+<div class="mt-5">
+    @include('partials.period-stats-card', [
+        'routeName' => 'finance.dashboard',
+        'periodStats' => $periodStats,
+        'title' => 'Statistik Pemasukan Terverifikasi (' . ($periodStats['period_label'] ?? 'Mingguan') . ')',
+        'subtitle' => 'Filter statistik pembayaran mingguan, bulanan, atau tahunan',
+        'summaryNote' => ($periodStats['count'] ?? 0) . ' transaksi paid',
+        'summaryPills' => [
+            ['label' => 'Paid', 'value' => ($periodStats['count'] ?? 0) . ' transaksi'],
+            ['label' => 'Ditolak / Follow-up', 'value' => ($periodStats['rejected_count'] ?? 0) . ' transaksi'],
+            ['label' => 'Total Tamu', 'value' => ($periodStats['guests_count'] ?? 0) . ' org'],
+        ],
+    ])
+</div>
+
 {{-- Queue + Detail & Bukti Transfer --}}
 <section class="mt-5 grid items-stretch gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(310px,0.9fr)]">
     {{-- Payment queue --}}
@@ -182,7 +198,7 @@
                 <div class="w-[164px] rounded-lg border border-[#e0e5f0] bg-white px-3 py-4 text-center shadow-xs">
                     <p class="text-[11px] font-semibold uppercase tracking-wide text-[#6e7a8f]">{{ __('finance.proof_transfer') }}</p>
                     <p class="mt-2 text-base font-semibold text-[#212b3b]">Rp{{ number_format((float) $selectedPayment->amount, 0, ',', '.') }}</p>
-                    <p class="mt-1.5 text-[10px] text-[#6e7a8f]">{{ $selectedPayment->proof_uploaded_at?->format('d M • H.i') ?? '—' }} WIB</p>
+                    <p class="mt-1.5 text-[10px] text-[#6e7a8f]">{{ $selectedPayment->proof_uploaded_at?->copy()->timezone(config('reservation.timezone', 'Asia/Jakarta'))->format('d M • H.i') ?? '—' }} WIB</p>
                     <p class="mt-0.5 text-[10px] text-[#6e7a8f]">{{ $selectedPayment->bank_destination ?: 'Transfer Bank' }}</p>
                 </div>
             </div>

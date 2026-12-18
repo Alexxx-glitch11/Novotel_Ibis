@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ActivityController extends Controller
 {
-    private const RANGES = ['7d', '30d', 'all'];
+    private const RANGES = ['7d', '30d', '1y', 'all'];
 
     private const TYPES = ['all', 'reservation', 'payment', 'cancellation', 'rates', 'content', 'other'];
 
@@ -109,11 +109,14 @@ class ActivityController extends Controller
     private function periodQuery(string $range): Builder
     {
         $query = AuditLog::query();
+        $tz = config('reservation.timezone', 'Asia/Jakarta');
 
         if ($range === '7d') {
-            $query->where('created_at', '>=', now()->subDays(6)->startOfDay());
+            $query->where('created_at', '>=', now($tz)->startOfWeek(\Illuminate\Support\Carbon::MONDAY));
         } elseif ($range === '30d') {
-            $query->where('created_at', '>=', now()->subDays(29)->startOfDay());
+            $query->where('created_at', '>=', now($tz)->startOfMonth());
+        } elseif ($range === '1y') {
+            $query->where('created_at', '>=', now($tz)->startOfYear());
         }
 
         return $query;

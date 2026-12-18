@@ -199,8 +199,23 @@ body.backend-app main :where(div[role="status"], div[role="alert"]) {
         font-size: 1.45rem;
     }
 
+    body.backend-app {
+        overflow-x: clip;
+    }
+
     body.backend-app .backend-mobile-topbar {
-        padding-block-start: max(12px, env(safe-area-inset-top, 0px));
+        padding-block-start: max(10px, env(safe-area-inset-top, 0px));
+        width: 100%;
+        max-width: 100%;
+        overflow: visible;
+    }
+
+    body.backend-app .backend-mobile-topbar img[alt="DINEA"] {
+        height: 36px !important;
+        width: auto !important;
+        max-width: none !important;
+        object-fit: contain;
+        flex-shrink: 0;
     }
 }
 

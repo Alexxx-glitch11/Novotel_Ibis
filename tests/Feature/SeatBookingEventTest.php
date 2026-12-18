@@ -37,18 +37,9 @@ class SeatBookingEventTest extends TestCase
             'is_active' => true,
         ]);
 
-        $table = Table::create([
-            'outlets_id' => $outlet->outlets_id,
-            'areas_id' => $area->areas_id,
-            'table_code' => 'RT-01',
-            'capacity' => 8,
-            'min_capacity' => 1,
-            'is_active' => true,
-        ]);
-
         $tomorrow = Carbon::now(config('reservation.timezone'))->addDay()->toDateString();
 
-        // Manager creates a Round Table event with allows_seat_booking = true
+        // Manager creates a custom-layout event and adds a shared seat unit (RT-01, capacity 8)
         $response = $this->actingAs($manager, 'manager')->post(route('manager.events.store'), [
             'outlets_id' => $outlet->outlets_id,
             'content_type' => 'event',
@@ -59,14 +50,25 @@ class SeatBookingEventTest extends TestCase
             'status' => 'published',
             'requires_table' => '1',
             'requires_menu' => '0',
-            'allows_seat_booking' => '1',
+            'uses_custom_layout' => '1',
             'price_per_pax' => 250000,
         ]);
 
         $response->assertRedirect();
         $event = OutletContent::where('title', 'Gala Dinner Round Table')->first();
         $this->assertNotNull($event);
+        $this->assertTrue((bool) $event->uses_custom_layout);
+
+        $this->actingAs($manager, 'manager')->post(route('manager.events.custom-tables.store', $event), [
+            'table_code' => 'RT-01',
+            'booking_unit' => Table::UNIT_SEAT,
+            'capacity' => 8,
+            'min_capacity' => 1,
+        ])->assertRedirect();
+
+        $event->refresh();
         $this->assertTrue((bool) $event->allows_seat_booking);
+        $table = $event->customTables()->where('table_code', 'RT-01')->firstOrFail();
 
         // Availability endpoint reports 8 remaining seats initially
         $avail1 = $this->getJson(route('reservasi.availability', [

@@ -89,7 +89,7 @@
             <svg class="ar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
             </svg>
-            <input type="text" name="lookup" id="ar-lookup" class="ar-input" placeholder="Tempel token QR atau ketik kode reservasi (mis. RRMS-NOVFE-...)" autocomplete="off" required>
+            <input type="text" name="lookup" id="ar-lookup" class="ar-input" placeholder="Tempel token QR atau ketik kode reservasi (mis. RRMS-FE-161226-...)" autocomplete="off" required>
         </div>
         <button type="submit" class="admin-button admin-primary">Buka detail</button>
         <input type="file" id="ar-qr-file" accept="image/*" hidden>
@@ -98,7 +98,10 @@
         <video id="ar-video" playsinline muted autoplay></video>
         <div class="ar-camera-bar">
             <span id="ar-camera-status">Arahkan kamera ke QR reservasi…</span>
-            <button type="button" id="ar-scan-stop" class="admin-button" style="min-height:28px;padding:3px 10px">Stop</button>
+            <div style="display:flex;gap:6px;">
+                <button type="button" id="ar-scan-flip" class="admin-button" style="min-height:28px;padding:3px 10px">Balik</button>
+                <button type="button" id="ar-scan-stop" class="admin-button" style="min-height:28px;padding:3px 10px">Stop</button>
+            </div>
         </div>
     </div>
 </section>
@@ -250,7 +253,22 @@
             <div style="padding:8px 0;border-bottom:1px dashed #e0e5f0;font-size:12.5px">
                 <div style="display:flex;justify-content:space-between;gap:8px"><strong>Diajukan {{ $cr->requested_by === 'cashier' ? 'Kasir' : 'Pelanggan' }}</strong><span class="ar-pill {{ $crTone }}">{{ $crLabel }}</span></div>
                 <div>{{ $cr->reason }}</div>
-                <div class="ar-muted">Manager: {{ $cr->reviewedBy?->name ?? 'belum diputuskan' }}@if ($cr->decision_note) • {{ $cr->decision_note }}@endif</div>
+                <div class="ar-muted">Manager/Admin: {{ $cr->reviewedBy?->name ?? 'belum diputuskan' }}@if ($cr->decision_note) • {{ $cr->decision_note }}@endif</div>
+                @if ($cr->status === 'pending')
+                    <div class="mt-2.5 flex flex-wrap items-center gap-2">
+                        <form method="POST" action="{{ route('admin.cancellations.approve', $cr) }}" data-confirm="Setujui pembatalan reservasi {{ $selected->reservation_code }} dan lepas meja?">
+                            @csrf
+                            <input type="hidden" name="decision_note" value="Disetujui oleh Admin">
+                            <button type="submit" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">Setujui Pembatalan</button>
+                        </form>
+                        <form method="POST" action="{{ route('admin.cancellations.reject', $cr) }}" class="flex flex-wrap items-center gap-1.5">
+                            @csrf
+                            <input type="text" name="decision_note" required maxlength="255" placeholder="Alasan penolakan..."
+                                   class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 focus:border-[#21265d] focus:outline-none">
+                            <button type="submit" class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">Tolak</button>
+                        </form>
+                    </div>
+                @endif
             </div>
         @empty
             <p class="ar-muted" style="margin:0">Tidak ada permintaan pembatalan.</p>
@@ -327,6 +345,11 @@
             stop();
             return;
         }
+        if (e.target.closest?.('#ar-scan-flip')) {
+            const v = el('ar-video');
+            if (v) v.style.transform = v.style.transform === 'scaleX(-1)' ? 'none' : 'scaleX(-1)';
+            return;
+        }
         if (e.target.closest?.('#ar-qr-file-btn')) {
             el('ar-qr-file')?.click();
             return;
@@ -345,7 +368,11 @@
         }
         try {
             stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-            video.srcObject = stream; await video.play();
+            video.srcObject = stream;
+            const tr = stream.getVideoTracks()[0];
+            const st = tr?.getSettings ? tr.getSettings() : {};
+            video.style.transform = st.facingMode === 'environment' ? 'none' : 'scaleX(-1)';
+            await video.play();
         } catch (err) {
             status.textContent = 'Kamera tidak dapat diakses (' + (err.message || err.name) + '). Gunakan Foto QR atau masukkan kode manual.';
             return;

@@ -21,6 +21,7 @@ class AdminRolePermissionSeeder extends Seeder
         $adminPermissions = [
             'admin.dashboard.view',
             'admin.reservations.view',
+            'admin.reservations.manage',
             'admin.outlets.view',
             'admin.outlets.manage',
             'admin.tables.view',

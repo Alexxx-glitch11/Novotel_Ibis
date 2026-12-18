@@ -24,16 +24,19 @@
         ];
     @endphp
 
-    <div class="mx-auto max-w-[1500px] space-y-6">
+    <div class="w-full space-y-6">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div class="min-w-0 flex-1">
                 <h1 class="text-2xl font-bold tracking-tight text-[#151442] md:text-3xl">{{ __('manager.res_title') }}</h1>
                 <p class="mt-1 text-sm text-slate-500">{{ __('manager.res_sub') }}</p>
             </div>
-            <a href="{{ route('manager.reservations.export', request()->query()) }}" class="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
-                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                {{ __('manager.res_export') }}
-            </a>
+            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                @include('partials.period-quick-filter', ['activePeriod' => $filters['period'] ?? '', 'allLabel' => 'Aktif'])
+                <a href="{{ route('manager.reservations.export', request()->query()) }}" class="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
+                    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    {{ __('manager.res_export') }}
+                </a>
+            </div>
         </div>
 
         @if ($errors->any())

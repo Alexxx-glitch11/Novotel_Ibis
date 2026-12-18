@@ -3,7 +3,7 @@
 @section('title', __('manager.activity_title'))
 
 @section('content')
-    <div class="mx-auto max-w-[1500px] space-y-5">
+    <div class="w-full space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-4">
             <div>
                 <h1 class="text-2xl font-bold tracking-tight text-[#151442] md:text-3xl">{{ __('manager.activity_title') }}</h1>
@@ -16,8 +16,9 @@
             <label class="block text-xs font-semibold text-slate-500">
                 {{ __('manager.activity_filter_range') }}
                 <select name="range" class="mt-1.5 w-full rounded-lg border border-slate-200 bg-[#fbfcfe] px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-indigo-400 focus:outline-none">
-                    <option value="7d" @selected($filters['range'] === '7d')>{{ __('manager.activity_range_7') }}</option>
-                    <option value="30d" @selected($filters['range'] === '30d')>{{ __('manager.activity_range_30') }}</option>
+                    <option value="7d" @selected($filters['range'] === '7d')>Mingguan (Minggu ini)</option>
+                    <option value="30d" @selected($filters['range'] === '30d')>Bulanan (Bulan ini)</option>
+                    <option value="1y" @selected($filters['range'] === '1y')>Tahunan (Tahun ini)</option>
                     <option value="all" @selected($filters['range'] === 'all')>{{ __('manager.activity_range_all') }}</option>
                 </select>
             </label>
@@ -51,8 +52,16 @@
         </form>
 
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            @php
+                $rangeCaption = match ($filters['range']) {
+                    '7d' => 'Mingguan (Minggu ini)',
+                    '30d' => 'Bulanan (Bulan ini)',
+                    '1y' => 'Tahunan (Tahun ini)',
+                    default => __('manager.activity_range_all'),
+                };
+            @endphp
             @foreach ([
-                ['activity', 'blue', __('manager.activity_metric_total'), $summary['total'], __('manager.activity_range_caption_' . $filters['range'])],
+                ['activity', 'blue', __('manager.activity_metric_total'), $summary['total'], $rangeCaption],
                 ['clock', 'amber', __('manager.activity_metric_cancellations'), $summary['cancellations'], __('manager.activity_metric_decisions')],
                 ['percent', 'violet', __('manager.activity_metric_rates'), $summary['rates'], __('manager.activity_metric_per_outlet')],
                 ['users', 'green', __('manager.activity_metric_actors'), $summary['actors'], __('manager.activity_metric_managers_admins')],

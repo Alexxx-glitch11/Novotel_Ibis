@@ -100,17 +100,35 @@ class OutletContentController extends Controller
         $previousTitle = $outletContent->title;
         $data = $this->validated($request);
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $data['outlets_id']);
+
+        $breakingChange = (int) $data['outlets_id'] !== (int) $outletContent->outlets_id
+            || $data['content_type'] !== $outletContent->content_type
+            || ($outletContent->uses_custom_layout && empty($data['uses_custom_layout']));
+        if ($breakingChange && $outletContent->hasActiveBookings()) {
+            return back()->withInput()->with('error', "Event/promosi '{$outletContent->title}' masih memiliki reservasi atau hold aktif sehingga outlet, tipe konten, dan mode denah custom tidak dapat diubah.");
+        }
+
         $oldImagePath = $outletContent->image_path;
+        $oldFloorPlanPath = $outletContent->custom_floor_plan_path;
         if ($request->hasFile('image')) $data['image_path'] = $images->store($request->file('image'), 'outlet-content');
         if ($request->hasFile('custom_floor_plan')) {
             $data['custom_floor_plan_path'] = $request->file('custom_floor_plan')->store('event-floorplans', 'public');
         }
         unset($data['image'], $data['custom_floor_plan']);
 
-        $outletContent->update($data);
-        $outletContent->syncPromotionMenuItem($previousTitle);
-        $this->audit($request, 'outlet_content_updated', $outletContent, $oldValues, $this->snapshot($outletContent));
+        \Illuminate\Support\Facades\DB::transaction(function () use ($outletContent, $data, $previousTitle, $request, $oldValues): void {
+            $outletChanged = (int) $data['outlets_id'] !== (int) $outletContent->outlets_id;
+            $outletContent->update($data);
+            if ($outletChanged) {
+                \App\Models\Table::where('outlet_contents_id', $outletContent->outlet_contents_id)
+                    ->update(['outlets_id' => $outletContent->outlets_id, 'areas_id' => null]);
+            }
+            $outletContent->syncSeatBookingMode();
+            $outletContent->syncPromotionMenuItem($previousTitle);
+            $this->audit($request, 'outlet_content_updated', $outletContent, $oldValues, $this->snapshot($outletContent->fresh()));
+        });
         if ($request->hasFile('image') && $oldImagePath) \Illuminate\Support\Facades\Storage::disk('public')->delete($oldImagePath);
+        if ($request->hasFile('custom_floor_plan') && $oldFloorPlanPath) \Illuminate\Support\Facades\Storage::disk('public')->delete($oldFloorPlanPath);
 
         return redirect()->route('manager.events.index', [
             'outlet' => $outletContent->outlets_id,
@@ -123,29 +141,15 @@ class OutletContentController extends Controller
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $outletContent->outlets_id);
         $oldValues = $this->snapshot($outletContent);
 
-        if (\App\Models\Reservation::where('outlet_contents_id', $outletContent->outlet_contents_id)->exists()) {
-            $outletContent->update(['status' => 'inactive']);
-            $outletContent->syncPromotionMenuItem();
-            $this->audit($request, 'outlet_content_updated', $outletContent, $oldValues, $this->snapshot($outletContent->fresh()));
-
+        if ($outletContent->hasActiveBookings()) {
             return redirect()
                 ->route('manager.events.index', ['outlet' => $outletContent->outlets_id])
-                ->with('success', 'Konten sudah digunakan pada transaksi reservasi, sehingga statusnya dinonaktifkan.');
+                ->with('error', "Event/promosi '{$outletContent->title}' masih memiliki reservasi atau hold aktif sehingga tidak dapat dihapus.");
         }
 
         $outletId = $outletContent->outlets_id;
-        \Illuminate\Support\Facades\DB::transaction(function () use ($outletContent, $oldValues, $request): void {
-            if ($outletContent->image_path && \Illuminate\Support\Facades\Storage::disk('public')->exists($outletContent->image_path)) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($outletContent->image_path);
-            }
-            if ($outletContent->custom_floor_plan_path && \Illuminate\Support\Facades\Storage::disk('public')->exists($outletContent->custom_floor_plan_path)) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($outletContent->custom_floor_plan_path);
-            }
-            if ($outletContent->menu_items_id) {
-                \App\Models\MenuItem::where('menu_items_id', $outletContent->menu_items_id)
-                    ->update(['is_available' => false]);
-            }
-            $outletContent->delete();
+        \Illuminate\Support\Facades\DB::transaction(function () use ($outletContent): void {
+            $outletContent->safeDelete();
         });
 
         AuditLog::create([
@@ -164,6 +168,64 @@ class OutletContentController extends Controller
             ->with('success', 'Event / promosi berhasil dihapus.');
     }
 
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'content_ids' => ['required', 'array', 'min:1'],
+            'content_ids.*' => ['required', 'integer'],
+        ], [
+            'content_ids.required' => 'Pilih minimal satu event/promosi untuk dihapus.',
+        ]);
+
+        $contents = OutletContent::whereIn('outlet_contents_id', $data['content_ids'])->get();
+        if ($contents->isEmpty()) {
+            return back()->with('error', 'Konten yang dipilih tidak ditemukan.');
+        }
+
+        $access = app(OutletAccess::class);
+        foreach ($contents as $outletContent) {
+            $access->assertCanAccess($request->user(), (int) $outletContent->outlets_id);
+        }
+
+        $deleted = 0;
+        $skipped = 0;
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($contents, $request, &$deleted, &$skipped): void {
+            foreach ($contents as $outletContent) {
+                if ($outletContent->hasActiveBookings()) {
+                    $skipped++;
+                    continue;
+                }
+
+                $oldValues = $this->snapshot($outletContent);
+                $id = (int) $outletContent->outlet_contents_id;
+                $outletContent->safeDelete();
+                AuditLog::create([
+                    'users_id' => $request->user()?->users_id,
+                    'action' => 'outlet_content_deleted',
+                    'entity_type' => 'outlet_content',
+                    'entity_id' => $id,
+                    'old_values' => $oldValues,
+                    'new_values' => null,
+                    'ip_address' => $request->ip(),
+                    'user_agent' => $request->userAgent(),
+                ]);
+                $deleted++;
+            }
+        });
+
+        if ($deleted === 0) {
+            return back()->with('error', 'Semua event/promosi yang dipilih masih memiliki reservasi aktif sehingga tidak dapat dihapus.');
+        }
+
+        $parts = ["{$deleted} event/promosi berhasil dihapus"];
+        if ($skipped > 0) {
+            $parts[] = "{$skipped} dilewati karena masih memiliki reservasi aktif";
+        }
+
+        return back()->with('success', implode(', ', $parts) . '.');
+    }
+
     public function storeCustomTable(Request $request, OutletContent $outletContent): RedirectResponse
     {
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $outletContent->outlets_id);
@@ -173,12 +235,16 @@ class OutletContentController extends Controller
             'table_code' => ['required', 'string', 'max:255'],
             'capacity' => ['required', 'integer', 'min:1', 'max:100'],
             'min_capacity' => ['nullable', 'integer', 'min:1', 'lte:capacity'],
+            'booking_unit' => ['nullable', Rule::in([\App\Models\Table::UNIT_TABLE, \App\Models\Table::UNIT_SEAT])],
         ]);
 
         $result = $outletContent->createCustomTables(
             $data['table_code'],
             (int) $data['capacity'],
             (int) ($data['min_capacity'] ?? 1),
+            50,
+            50,
+            $data['booking_unit'] ?? null,
         );
 
         if (! $result['ok']) {
@@ -204,13 +270,19 @@ class OutletContentController extends Controller
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $outletContent->outlets_id);
         abort_unless((int) $table->outlet_contents_id === (int) $outletContent->outlet_contents_id, 404);
 
-        if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
-            $table->update(['is_active' => false]);
-            return back()->with('success', "Meja {$table->table_code} sudah punya riwayat reservasi sehingga dinonaktifkan.");
+        if ($table->hasActiveBookings()) {
+            return back()->with('error', "Meja/kursi {$table->table_code} sedang digunakan pada reservasi atau hold aktif sehingga tidak dapat dihapus.");
         }
 
-        $table->delete();
-        return back()->with('success', "Meja custom {$table->table_code} dihapus.");
+        if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
+            $table->update(['is_active' => false]);
+            $table->delete();
+        } else {
+            $table->forceDelete();
+        }
+        $outletContent->syncSeatBookingMode();
+
+        return back()->with('success', "Meja/kursi custom {$table->table_code} dihapus.");
     }
 
     public function destroyCustomFloorPlan(Request $request, OutletContent $outletContent): RedirectResponse
@@ -251,8 +323,10 @@ class OutletContentController extends Controller
         if ($data['content_type'] === 'event') {
             $data['requires_table'] = $request->boolean('requires_table');
             $data['requires_menu'] = $request->boolean('requires_menu');
-            $data['allows_seat_booking'] = $request->boolean('allows_seat_booking');
             $data['uses_custom_layout'] = $request->boolean('uses_custom_layout');
+            if (! $data['uses_custom_layout']) {
+                $data['allows_seat_booking'] = false;
+            }
         } else {
             $data['requires_table'] = true;
             $data['requires_menu'] = true;

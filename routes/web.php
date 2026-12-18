@@ -15,7 +15,6 @@ use App\Http\Controllers\Manager\ReportController;
 use App\Http\Controllers\Manager\ReservationController;
 use App\Http\Controllers\Manager\TableController;
 use App\Http\Controllers\Manager\TaxServiceRateController;
-use App\Http\Controllers\FinanceLoginController;
 use App\Http\Controllers\FinancePaymentController;
 use App\Http\Controllers\TableSelectionController;
 use App\Http\Controllers\GuestReservationController;
@@ -50,7 +49,7 @@ Route::get('/media/hero-slide/{slideId}', function (string $slideId, \App\Servic
     abort_unless($path !== '' && Storage::disk('public')->exists($path), 404);
 
     return response()->file(Storage::disk('public')->path($path), [
-        'Cache-Control' => 'public, max-age=86400',
+        'Cache-Control' => 'public, max-age=31536000, immutable',
     ]);
 })->where('slideId', '[A-Za-z0-9_-]+')->name('hero-slide.image');
 
@@ -106,6 +105,7 @@ Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->
 Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
 
 Route::get('/finance/login', fn () => redirect()->route('login'))->name('finance.login');
+Route::post('/finance/logout', [AuthLoginController::class, 'destroy'])->name('finance.logout');
 Route::middleware(['portal:finance,finance|admin'])->prefix('finance')->name('finance.')->group(function () {
     Route::redirect('/', '/finance/ringkasan');
     Route::get('/live-status', [LiveUpdatesController::class, 'status'])->name('live-status');
@@ -122,10 +122,10 @@ Route::middleware(['portal:finance,finance|admin'])->prefix('finance')->name('fi
     Route::get('/profil', [\App\Http\Controllers\PortalProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profil', [\App\Http\Controllers\PortalProfileController::class, 'updateProfile'])->name('profile.update');
     Route::put('/profil/password', [\App\Http\Controllers\PortalProfileController::class, 'updatePassword'])->name('profile.password');
-    Route::post('/logout', [AuthLoginController::class, 'destroy'])->name('logout');
 });
 
 Route::get('/cashier/login', fn () => redirect()->route('login'))->name('cashier.login');
+Route::post('/cashier/logout', [AuthLoginController::class, 'destroy'])->name('cashier.logout');
 Route::middleware(['portal:cashier,cashier|kasir|admin'])->prefix('cashier')->name('cashier.')->group(function () {
     Route::get('/', [CashierDashboardController::class, 'index'])->name('dashboard');
     Route::get('/live-status', [LiveUpdatesController::class, 'status'])->name('live-status');
@@ -144,7 +144,6 @@ Route::middleware(['portal:cashier,cashier|kasir|admin'])->prefix('cashier')->na
     Route::get('/profil', [\App\Http\Controllers\PortalProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profil', [\App\Http\Controllers\PortalProfileController::class, 'updateProfile'])->name('profile.update');
     Route::put('/profil/password', [\App\Http\Controllers\PortalProfileController::class, 'updatePassword'])->name('profile.password');
-    Route::post('/logout', [AuthLoginController::class, 'destroy'])->name('logout');
 });
 
 Route::get('/bahasa/{locale}', function (string $locale) {
@@ -154,10 +153,10 @@ Route::get('/bahasa/{locale}', function (string $locale) {
 })->name('lang.switch');
 
 Route::get('/manager/login', fn () => redirect()->route('login'))->name('manager.login');
+Route::post('/manager/logout', [AuthLoginController::class, 'destroy'])->name('manager.logout');
 
 // Halaman manager.
 Route::middleware(['portal:manager,manager|admin'])->prefix('manager')->name('manager.')->group(function () {
-    Route::post('/logout', [AuthLoginController::class, 'destroy'])->name('logout');
     Route::redirect('/', '/manager/ringkasan');
     Route::get('/live-status', [LiveUpdatesController::class, 'status'])->name('live-status');
     Route::get('/ringkasan', [DashboardController::class, 'index'])->name('dashboard');
@@ -173,6 +172,7 @@ Route::middleware(['portal:manager,manager|admin'])->prefix('manager')->name('ma
 
     Route::get('/event-promosi', [OutletContentController::class, 'index'])->name('events.index');
     Route::post('/event-promosi', [OutletContentController::class, 'store'])->name('events.store');
+    Route::post('/event-promosi/hapus-massal', [OutletContentController::class, 'bulkDestroy'])->name('events.bulk-destroy');
     Route::put('/event-promosi/hero', [OutletContentController::class, 'updateHero'])->name('events.hero.update');
     Route::post('/event-promosi/hero/slides', [OutletContentController::class, 'storeHeroSlide'])->name('events.hero.slides.store');
     Route::post('/event-promosi/hero/slides/{slideId}/toggle', [OutletContentController::class, 'toggleHeroSlide'])->where('slideId', '[A-Za-z0-9_-]+')->name('events.hero.slides.toggle');
@@ -190,6 +190,7 @@ Route::middleware(['portal:manager,manager|admin'])->prefix('manager')->name('ma
 
     Route::get('/meja', [TableController::class, 'index'])->name('tables.index');
     Route::post('/meja', [TableController::class, 'store'])->name('tables.store');
+    Route::post('/meja/hapus-massal', [TableController::class, 'bulkDestroy'])->name('tables.bulk-destroy');
     Route::put('/meja/{table}', [TableController::class, 'update'])->name('tables.update');
     Route::delete('/meja/{table}', [TableController::class, 'destroy'])->name('tables.destroy');
     Route::put('/area/{area}/smoking', [TableController::class, 'updateAreaSmoking'])->whereNumber('area')->name('areas.smoking');
@@ -198,8 +199,11 @@ Route::middleware(['portal:manager,manager|admin'])->prefix('manager')->name('ma
 
     Route::get('/menu', [MenuController::class, 'index'])->name('menu.index');
     Route::post('/menu', [MenuController::class, 'store'])->name('menu.store');
+    Route::post('/menu/hapus-massal', [MenuController::class, 'bulkDestroy'])->name('menu.bulk-destroy');
     Route::put('/menu/{menuItem}', [MenuController::class, 'update'])->name('menu.update');
+    Route::delete('/menu/{menuItem}', [MenuController::class, 'destroy'])->whereNumber('menuItem')->name('menu.destroy');
     Route::post('/menu/kategori', [MenuController::class, 'storeCategory'])->name('menu-categories.store');
+    Route::delete('/menu/kategori/{menuCategory}', [MenuController::class, 'destroyCategory'])->whereNumber('menuCategory')->name('menu-categories.destroy');
 
     Route::post('/denah/{area}', [FloorPlanController::class, 'store'])->name('floorplan.store');
     Route::delete('/denah/{area}', [FloorPlanController::class, 'destroy'])->name('floorplan.destroy');

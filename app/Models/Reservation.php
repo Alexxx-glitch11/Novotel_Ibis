@@ -64,7 +64,7 @@ class Reservation extends Model
 
     public function eventContent(): BelongsTo
     {
-        return $this->belongsTo(OutletContent::class, 'outlet_contents_id', 'outlet_contents_id');
+        return $this->belongsTo(OutletContent::class, 'outlet_contents_id', 'outlet_contents_id')->withTrashed();
     }
 
     public function user(): BelongsTo
@@ -75,6 +75,7 @@ class Reservation extends Model
     public function tables(): BelongsToMany
     {
         return $this->belongsToMany(Table::class, 'reservation_tables', 'reservations_id', 'tables_id')
+            ->withTrashed()
             ->withPivot('booked_seats');
     }
 
@@ -109,19 +110,20 @@ class Reservation extends Model
     }
 
     /**
-     * Hasilkan kode reservasi unik dengan prefix outlet dan tanggal kunjungan,
-     * diikuti akhiran acak 6 karakter kriptografis (Crockford-32 tanpa 0/O/1/I).
-     * Contoh: RRMS-NOVFE-2011-7K9M4X, RRMS-IBISK-2011-3P8W2Q.
+     * Hasilkan kode reservasi unik dengan awalan RRMS, kode restoran (FE = Novotel Food Exchange, IK = Ibis Kitchen),
+     * tanggal kunjungan (DDMMYY), dan akhiran acak 6 karakter kriptografis (Crockford-32 tanpa 0/O/1/I).
+     * Contoh: RRMS-FE-161226-7K9M4X, RRMS-IK-161226-3P8W2Q.
      */
     public static function generateCode(Outlet $outlet, string $reservationDate): string
     {
-        $codeLower = strtolower((string) $outlet->code);
-        $prefix = match ($codeLower) {
-            'novotel' => 'NOVFE',
-            'ibis' => 'IBISK',
-            default => substr(preg_replace('/[^A-Z0-9]/', '', strtoupper($outlet->code)) ?: 'OUTLT', 0, 5),
+        $codeLower = strtolower(trim((string) $outlet->code));
+        $nameLower = strtolower(trim((string) $outlet->name));
+        $prefix = match (true) {
+            $codeLower === 'novotel' || str_contains($codeLower, 'novotel') || str_contains($nameLower, 'food exchange') => 'FE',
+            $codeLower === 'ibis' || str_contains($codeLower, 'ibis') => 'IK',
+            default => substr(preg_replace('/[^A-Z0-9]/', '', strtoupper($outlet->code)) ?: 'RS', 0, 4),
         };
-        $datePart = Carbon::parse($reservationDate)->format('dm');
+        $datePart = Carbon::parse($reservationDate)->format('dmy');
         $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
         $maxIndex = strlen($alphabet) - 1;
 

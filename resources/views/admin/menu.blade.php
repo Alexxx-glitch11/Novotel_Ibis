@@ -92,10 +92,25 @@
         @endif
     </nav>
 
+    @if ($items->isNotEmpty())
+        <form id="admin-menu-bulk-form" method="POST" action="{{ route('admin.menu.bulk-destroy') }}" hidden
+              onsubmit="return confirm('Hapus ' + this.querySelectorAll('input[name=&quot;menu_ids[]&quot;]').length + ' menu terpilih?');"
+              class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/80 px-4 py-2.5 text-xs">
+            @csrf
+            <div id="admin-menu-bulk-inputs"></div>
+            <span class="font-semibold text-red-900" id="admin-menu-bulk-count">0 menu dipilih</span>
+            <div class="flex items-center gap-2">
+                <button type="button" id="admin-menu-bulk-clear" class="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
+                <button type="submit" class="rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700">Hapus Terpilih</button>
+            </div>
+        </form>
+    @endif
+
     <div class="admin-table-wrap mt-4">
         <table class="admin-table" style="min-width:780px;">
             <thead>
                 <tr>
+                    <th style="width:36px;"><input type="checkbox" id="admin-menu-select-all" aria-label="Pilih semua menu" class="size-4 cursor-pointer accent-[#21265d]"></th>
                     <th>MENU</th>
                     <th>KATEGORI</th>
                     <th>HARGA</th>
@@ -119,6 +134,7 @@
                         ];
                     @endphp
                     <tr>
+                        <td><input type="checkbox" class="js-admin-menu-check size-4 cursor-pointer accent-[#21265d]" value="{{ $item->menu_items_id }}" aria-label="Pilih {{ $item->name }}"></td>
                         <td>
                             <div class="flex items-center gap-3">
                                 @if ($item->image_path)
@@ -152,7 +168,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="admin-empty">Belum ada menu untuk filter ini.</td></tr>
+                    <tr><td colspan="7" class="admin-empty">Belum ada menu untuk filter ini.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -212,7 +228,7 @@
                 </div>
 
                 <div class="sm:col-span-2">
-                    <label for="menu-category" class="{{ $labelCls }}">Kategori</label>
+                    <label for="menu-category" class="{{ $labelCls }}">Kategori <span class="font-normal text-slate-400">(otomatis disarankan dari nama menu)</span></label>
                     <select id="menu-category" name="menu_categories_id" required class="{{ $inputCls }}">
                         <option value="">Pilih kategori</option>
                         @foreach($categories as $category)
@@ -221,6 +237,7 @@
                             </option>
                         @endforeach
                     </select>
+                    <div id="menu-category-auto-hint" class="mt-1.5 hidden flex flex-wrap items-center gap-2"></div>
                 </div>
 
                 <div class="sm:col-span-2">
@@ -248,6 +265,7 @@
 @endsection
 
 @push('scripts')
+<script src="{{ asset('js/menu-auto-category.js') }}?v={{ filemtime(public_path('js/menu-auto-category.js')) }}"></script>
 <script>
 (() => {
     const modal = document.getElementById('menu-modal');
@@ -258,6 +276,9 @@
     const imageInput = document.getElementById('menu-image');
     const priceInput = document.getElementById('menu-price');
     const categoryForm = document.getElementById('category-form');
+    const autoCategory = window.initMenuAutoCategory?.({
+        rules: @json(\App\Services\MenuCategoryClassifier::rules()),
+    });
 
     function resetForm() {
         form.reset();
@@ -269,6 +290,7 @@
         preview.removeAttribute('src');
         preview.classList.add('hidden');
         placeholder.classList.remove('hidden');
+        autoCategory?.reset();
     }
 
     function openModal(item = null) {
@@ -284,6 +306,7 @@
             form.elements.price.value = Math.round(Number(item.price));
             form.elements.menu_categories_id.value = item.menu_categories_id;
             form.elements.is_available.checked = Boolean(item.is_available);
+            autoCategory?.pause();
             if (item.image_url) {
                 preview.src = item.image_url;
                 preview.classList.remove('hidden');
@@ -333,6 +356,36 @@
     document.getElementById('close-category-form')?.addEventListener('click', () => {
         if (categoryForm) categoryForm.hidden = true;
     });
+
+    // Bulk Delete Menu Admin
+    const bulkForm = document.getElementById('admin-menu-bulk-form');
+    const bulkInputs = document.getElementById('admin-menu-bulk-inputs');
+    const bulkCount = document.getElementById('admin-menu-bulk-count');
+    const selectAll = document.getElementById('admin-menu-select-all');
+    const checks = Array.from(document.querySelectorAll('.js-admin-menu-check'));
+
+    function syncMenuBulk() {
+        const picked = checks.filter(c => c.checked).map(c => c.value);
+        if (bulkForm) bulkForm.hidden = picked.length === 0;
+        if (bulkCount) bulkCount.textContent = `${picked.length} menu dipilih`;
+        if (bulkInputs) {
+            bulkInputs.innerHTML = '';
+            picked.forEach(id => {
+                const inp = document.createElement('input');
+                inp.type = 'hidden';
+                inp.name = 'menu_ids[]';
+                inp.value = id;
+                bulkInputs.appendChild(inp);
+            });
+        }
+        if (selectAll) {
+            selectAll.checked = checks.length > 0 && picked.length === checks.length;
+            selectAll.indeterminate = picked.length > 0 && picked.length < checks.length;
+        }
+    }
+    selectAll?.addEventListener('change', () => { checks.forEach(c => { c.checked = selectAll.checked; }); syncMenuBulk(); });
+    checks.forEach(c => c.addEventListener('change', syncMenuBulk));
+    document.getElementById('admin-menu-bulk-clear')?.addEventListener('click', () => { checks.forEach(c => { c.checked = false; }); syncMenuBulk(); });
 })();
 </script>
 @endpush

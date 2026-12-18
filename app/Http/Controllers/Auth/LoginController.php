@@ -73,6 +73,7 @@ class LoginController extends Controller
                 Auth::guard($g)->logout();
                 $request->session()->forget("last_activity_at.{$g}");
             }
+            $request->session()->regenerateToken();
         }
 
         if ($request->boolean('idle')) {

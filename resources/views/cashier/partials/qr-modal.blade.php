@@ -33,6 +33,7 @@
         <div class="qr-camera-bar">
             <span id="qr-modal-camera-status">Arahkan kamera ke QR reservasi tamu...</span>
             <div class="qr-camera-controls">
+                <button type="button" id="qr-modal-flip-cam" class="qr-cam-ctrl-btn" title="Balik tampilan horizontal kamera">Balik</button>
                 <button type="button" id="qr-modal-switch-cam" class="qr-cam-ctrl-btn">Ganti Kamera</button>
                 <button type="button" id="qr-modal-stop-cam" class="qr-cam-ctrl-btn">Stop</button>
             </div>

@@ -24,7 +24,7 @@
                    class="min-h-10 w-full rounded-lg border border-[#e0e5f0] bg-[#f8f9fc] pl-10 pr-3 text-sm text-[#212b3b] focus:border-[#21265d] focus:bg-white focus:outline-none">
         </div>
         <select name="role" aria-label="Filter role" onchange="this.form.submit()"
-                class="min-h-10 min-w-44 rounded-lg border border-[#e0e5f0] bg-[#f8f9fc] px-3 text-sm text-[#212b3b] focus:border-[#21265d] focus:bg-white focus:outline-none">
+                class="min-h-10 min-w-40 rounded-lg border border-[#e0e5f0] bg-[#f8f9fc] px-3 text-sm text-[#212b3b] focus:border-[#21265d] focus:bg-white focus:outline-none">
             <option value="">{{ __('admin.all_roles') }}</option>
             @foreach ($roles as $role)
                 <option value="{{ $role->name }}" @selected(($roleFilter ?? '') === $role->name)>
@@ -32,8 +32,14 @@
                 </option>
             @endforeach
         </select>
+        <select name="status" aria-label="Filter status akun" onchange="this.form.submit()"
+                class="min-h-10 min-w-36 rounded-lg border border-[#e0e5f0] bg-[#f8f9fc] px-3 text-sm text-[#212b3b] focus:border-[#21265d] focus:bg-white focus:outline-none">
+            <option value="">Semua status</option>
+            <option value="active" @selected(($statusFilter ?? '') === 'active')>Aktif</option>
+            <option value="inactive" @selected(($statusFilter ?? '') === 'inactive')>Nonaktif</option>
+        </select>
         <button type="submit" class="admin-button admin-primary">Cari</button>
-        @if (!empty($search) || !empty($roleFilter))
+        @if (!empty($search) || !empty($roleFilter) || !empty($statusFilter))
             <a href="{{ route('admin.users.index') }}" class="admin-button">Reset</a>
         @endif
     </form>
@@ -193,16 +199,68 @@
         <div class="admin-pagination">{{ $users->links() }}</div>
     </section>
 
-    {{-- Ringkasan Role --}}
+    {{-- Ringkasan Status & Filter Cepat per Role --}}
     <aside class="rounded-2xl border border-[#e0e5f0] bg-white p-5 md:p-6 lg:col-span-4">
-        <h2 class="text-lg font-bold text-[#14123f]">Ringkasan role</h2>
-        <div class="mt-3 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+            <div>
+                <h2 class="text-lg font-bold text-[#14123f]">Distribusi &amp; Filter Cepat</h2>
+                <p class="mt-0.5 text-xs text-[#6e7a8f]">Klik status atau role untuk menyaring tabel.</p>
+            </div>
+            @if (!empty($roleFilter) || !empty($statusFilter))
+                <a href="{{ route('admin.users.index', array_filter(['q' => $search])) }}"
+                   class="text-xs font-semibold text-[#21265d] hover:underline">Reset</a>
+            @endif
+        </div>
+
+        {{-- 3 Kartu Status Interaktif --}}
+        <div class="mt-4 grid grid-cols-3 gap-2">
+            <a href="{{ route('admin.users.index', array_filter(['q' => $search, 'role' => $roleFilter])) }}"
+               class="rounded-xl border px-3 py-2.5 text-center transition {{ empty($statusFilter) ? 'border-[#21265d] bg-[#eef2ff]' : 'border-[#e0e5f0] bg-[#f8f9fc] hover:border-[#c8d1e4]' }}">
+                <span class="block text-[11px] font-semibold text-[#6e7a8f]">Total</span>
+                <strong class="mt-0.5 block text-lg font-bold text-[#14123f]">{{ $userStats['total'] ?? 0 }}</strong>
+            </a>
+            <a href="{{ route('admin.users.index', array_filter(['q' => $search, 'role' => $roleFilter, 'status' => 'active'])) }}"
+               class="rounded-xl border px-3 py-2.5 text-center transition {{ ($statusFilter ?? '') === 'active' ? 'border-emerald-500 bg-emerald-50' : 'border-[#e0e5f0] bg-[#f8f9fc] hover:border-emerald-300' }}">
+                <span class="block text-[11px] font-semibold text-emerald-700">Aktif</span>
+                <strong class="mt-0.5 block text-lg font-bold text-emerald-800">{{ $userStats['active'] ?? 0 }}</strong>
+            </a>
+            <a href="{{ route('admin.users.index', array_filter(['q' => $search, 'role' => $roleFilter, 'status' => 'inactive'])) }}"
+               class="rounded-xl border px-3 py-2.5 text-center transition {{ ($statusFilter ?? '') === 'inactive' ? 'border-red-400 bg-red-50' : 'border-[#e0e5f0] bg-[#f8f9fc] hover:border-red-200' }}">
+                <span class="block text-[11px] font-semibold text-red-700">Nonaktif</span>
+                <strong class="mt-0.5 block text-lg font-bold text-red-800">{{ $userStats['inactive'] ?? 0 }}</strong>
+            </a>
+        </div>
+
+        @if (($userStats['unassigned_outlets'] ?? 0) > 0)
+            <div class="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <strong>{{ $userStats['unassigned_outlets'] }} akun non-admin aktif</strong> belum ditetapkan ke outlet. Klik <em>Ubah</em> pada kolom Outlet untuk menugaskan.
+            </div>
+        @endif
+
+        {{-- Distribusi Role Interaktif --}}
+        <div class="mt-4 space-y-2.5">
+            @php $totalAccounts = max(1, (int) ($userStats['total'] ?? 0)); @endphp
             @forelse ($roles as $role)
-                <article class="rounded-xl bg-[#f6f8fc] p-4">
-                    <strong class="text-sm text-[#21265d]">{{ $role->name === 'cashier' ? 'Kasir' : ucfirst($role->name) }}</strong>
-                    <p class="mt-1 text-xs text-[#596579]">{{ $roleDescriptions[$role->name] ?? 'Hak akses yang ditetapkan pada role ini.' }}</p>
-                    <a href="#role-matrix" class="mt-2 inline-block text-xs font-semibold text-[#6e7a8f] hover:text-[#21265d]">Lihat matriks hak akses →</a>
-                </article>
+                @php
+                    $rStat = $roleSummary[$role->name] ?? ['total' => 0, 'active' => 0];
+                    $pct = (int) round(($rStat['total'] / $totalAccounts) * 100);
+                    $isSelectedRole = ($roleFilter ?? '') === $role->name;
+                    $roleUrl = $isSelectedRole
+                        ? route('admin.users.index', array_filter(['q' => $search, 'status' => $statusFilter]))
+                        : route('admin.users.index', array_filter(['q' => $search, 'role' => $role->name, 'status' => $statusFilter]));
+                @endphp
+                <a href="{{ $roleUrl }}"
+                   class="block rounded-xl border p-3.5 transition {{ $isSelectedRole ? 'border-[#21265d] bg-[#eef2ff]' : 'border-[#e0e5f0] bg-[#f8f9fc] hover:border-[#c8d1e4] hover:bg-white' }}">
+                    <div class="flex items-center justify-between gap-2">
+                        <strong class="text-sm font-semibold text-[#14123f]">{{ $role->name === 'cashier' ? 'Kasir' : ucfirst($role->name) }}</strong>
+                        <span class="text-xs font-semibold {{ $isSelectedRole ? 'text-[#21265d]' : 'text-[#596579]' }}">
+                            {{ $rStat['total'] }} akun <span class="font-normal text-[#6e7a8f]">({{ $rStat['active'] }} aktif)</span>
+                        </span>
+                    </div>
+                    <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                        <div class="h-full rounded-full bg-[#21265d]" style="width:{{ $pct }}%"></div>
+                    </div>
+                </a>
             @empty
                 <div class="admin-empty-inline">Belum ada role terdaftar.</div>
             @endforelse
@@ -210,32 +268,89 @@
     </aside>
 </div>
 
-<section id="role-matrix" class="mt-6 rounded-2xl border border-[#e0e5f0] bg-white p-5 md:p-6">
-    <h2 class="text-lg font-bold text-[#14123f]">Matriks hak akses tersimpan</h2>
-    <p class="mt-0.5 text-xs text-[#6e7a8f]">Data permission berasal dari Spatie; seluruh perubahan akses dicatat pada audit log.</p>
-    <div class="admin-table-wrap mt-3">
+{{-- Aktivitas Terbaru Manajemen Akun (Live Audit Log) --}}
+<section class="mt-6 rounded-2xl border border-[#e0e5f0] bg-white p-5 md:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h2 class="text-lg font-bold text-[#14123f]">Aktivitas Terbaru Akun &amp; Hak Akses</h2>
+            <p class="mt-0.5 text-xs text-[#6e7a8f]">Riwayat perubahan akun staff (pembuatan, ubah role/outlet, status aktif, dan pembaruan profil/sandi).</p>
+        </div>
+        <a href="{{ route('admin.audit.index') }}" class="text-xs font-semibold text-[#21265d] hover:underline">Lihat semua Audit Log →</a>
+    </div>
+
+    <div class="admin-table-wrap mt-4">
         <table class="admin-table">
             <thead>
                 <tr>
-                    <th>ROLE</th>
-                    <th>PERMISSION</th>
+                    <th>WAKTU (WIB)</th>
+                    <th>AKTOR</th>
+                    <th>AKSI</th>
+                    <th>TARGET AKUN</th>
+                    <th>RINGKASAN PERUBAHAN</th>
                 </tr>
             </thead>
             <tbody>
-                @forelse ($roles as $role)
+                @forelse ($recentUserAudits as $log)
+                    @php
+                        $newVals = is_array($log->new_values) ? $log->new_values : [];
+                        $oldVals = is_array($log->old_values) ? $log->old_values : [];
+                        [$actionLabel, $actionClass] = match ($log->action) {
+                            'admin_user_created' => ['Akun dibuat', 'is-active'],
+                            'admin_user_updated' => ['Data diperbarui', ''],
+                            'admin_user_outlet_changed' => ['Outlet diubah', ''],
+                            'admin_user_status_changed' => ['Status diubah', ''],
+                            'admin_user_deleted' => ['Akun dihapus', 'is-inactive'],
+                            'profile_updated' => ['Profil diperbarui', ''],
+                            'password_changed' => ['Sandi diubah', ''],
+                            default => [ucwords(str_replace('_', ' ', (string) $log->action)), ''],
+                        };
+                        $targetLabel = $newVals['name']
+                            ?? $oldVals['name']
+                            ?? ($targetUserNames[$log->entity_id] ?? ('Akun #' . $log->entity_id));
+                        $targetEmail = $newVals['email'] ?? $oldVals['email'] ?? null;
+
+                        $summaryParts = [];
+                        if (isset($newVals['role'])) {
+                            $rLabel = $newVals['role'] === 'cashier' ? 'Kasir' : ucfirst((string) $newVals['role']);
+                            $summaryParts[] = 'Role: ' . $rLabel;
+                        }
+                        if (array_key_exists('is_active', $newVals)) {
+                            $summaryParts[] = 'Status: ' . ($newVals['is_active'] ? 'Aktif' : 'Nonaktif');
+                        }
+                        if (($newVals['password_changed'] ?? null) === 'Ya' || $log->action === 'password_changed') {
+                            $summaryParts[] = 'Kata sandi diperbarui';
+                        }
+                        if (isset($newVals['outlets_ids']) && is_array($newVals['outlets_ids'])) {
+                            $cnt = count($newVals['outlets_ids']);
+                            $summaryParts[] = $cnt === 0 ? 'Akses semua outlet' : ($cnt . ' outlet ditetapkan');
+                        }
+                        $summaryText = $summaryParts ? implode(' · ', $summaryParts) : 'Perubahan tersimpan';
+                    @endphp
                     <tr>
-                        <td><strong>{{ $role->name === 'cashier' ? 'Kasir' : ucfirst($role->name) }}</strong></td>
-                        <td class="text-xs text-[#596579]">{{ $role->permissions->pluck('name')->join(', ') ?: 'Belum ada permission yang ditetapkan' }}</td>
+                        <td class="whitespace-nowrap text-xs text-[#596579]">
+                            {{ $log->created_at?->copy()->timezone('Asia/Jakarta')->locale(app()->getLocale())->translatedFormat('d M Y · H:i') ?? '—' }}
+                        </td>
+                        <td>
+                            <strong class="text-xs text-[#14123f]" translate="no">{{ $log->user?->name ?? 'Sistem' }}</strong>
+                        </td>
+                        <td>
+                            <span class="admin-badge {{ $actionClass }}">{{ $actionLabel }}</span>
+                        </td>
+                        <td>
+                            <strong class="text-xs text-[#212b3b]" translate="no">{{ $targetLabel }}</strong>
+                            @if ($targetEmail)
+                                <small class="admin-cell-note" translate="no">{{ $targetEmail }}</small>
+                            @endif
+                        </td>
+                        <td class="text-xs text-[#596579]">{{ $summaryText }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="2" class="admin-empty">Belum ada role.</td></tr>
+                    <tr><td colspan="5" class="admin-empty">Belum ada aktivitas perubahan akun yang tercatat.</td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
 </section>
-
-<p class="admin-footnote">Finance memverifikasi pembayaran; Manager menyetujui pembatalan dan tarif. Guest/customer bukan akun internal.</p>
 @endsection
 
 @push('scripts')

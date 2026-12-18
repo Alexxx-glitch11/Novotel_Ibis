@@ -10,7 +10,7 @@ class ReservationCreatedMail extends ReservationMail
 {
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "Segera lakukan pembayaran — reservasi {$this->reservation->reservation_code}");
+        return new Envelope(subject: "Instruksi Pembayaran Reservasi — {$this->reservation->reservation_code}");
     }
 
     public function content(): Content
@@ -19,7 +19,7 @@ class ReservationCreatedMail extends ReservationMail
 
         return new Content(view: 'emails.reservation.created', with: array_merge($base, [
             'ctaUrl' => $base['signedUrl'] . '#payment-proof-form',
-            'ctaLabel' => 'Bayar & kirim bukti pembayaran',
+            'ctaLabel' => 'Unggah Bukti Pembayaran',
         ]));
     }
 }

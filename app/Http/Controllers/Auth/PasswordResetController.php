@@ -9,6 +9,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -42,7 +43,7 @@ class PasswordResetController extends Controller
                     'resetUrl' => $resetUrl,
                     'expireMinutes' => $expireMinutes,
                 ], function ($m) use ($user): void {
-                    $m->to($user->email)->subject('Atur Ulang Kata Sandi Akun — DINEA RRMS');
+                    $m->to($user->email)->subject('Permintaan Pengaturan Ulang Kata Sandi — Novotel & Ibis Yogyakarta International Airport');
                 });
             } catch (\Throwable $e) {
                 report($e);
@@ -83,9 +84,10 @@ class PasswordResetController extends Controller
             ]);
         }
 
-        $user->update([
+        $user->forceFill([
             'password' => $validated['password'],
-        ]);
+            'remember_token' => Str::random(60),
+        ])->save();
 
         Password::broker()->deleteToken($user);
 

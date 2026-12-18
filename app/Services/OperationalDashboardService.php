@@ -48,16 +48,19 @@ class OperationalDashboardService
             ? [(int) $selected->outlets_id]
             : $outlets->pluck('outlets_id')->map(fn ($id) => (int) $id)->all();
 
-        $revenue = $this->revenue($effectiveOutletIds);
+        $periodService = app(PeriodStatisticsService::class);
+        $period = $periodService->resolvePeriod($request);
+        $periodStats = $periodService->paymentStats($effectiveOutletIds, $period);
 
         return [
             'outlets' => $outlets,
             'selected' => $selected,
             'effectiveOutletIds' => $effectiveOutletIds,
-            'stats' => $this->stats($selected, $effectiveOutletIds, $revenue),
+            'stats' => $this->stats($selected, $effectiveOutletIds, $periodStats),
             'cancellations' => $this->cancellations($effectiveOutletIds),
-            'revenue' => $revenue['bars'],
-            'revenueTotal' => $this->rupiahShort($revenue['total']),
+            'revenue' => $periodStats['bars'],
+            'revenueTotal' => $periodStats['total_short'],
+            'periodStats' => $periodStats,
             'rates' => $this->rates($selected, $outlets),
             'activities' => $this->activities($request, $adminScope),
         ];
@@ -102,7 +105,9 @@ class OperationalDashboardService
                 'tone' => 'green',
                 'label' => __('manager.stat_paid_label'),
                 'value' => $this->rupiahShort($revenue['total']),
-                'note' => trans_choice('manager.stat_paid_note', $revenue['count'], ['count' => $revenue['count']]),
+                'note' => app()->getLocale() === 'en'
+                    ? "From {$revenue['count']} payments · {$revenue['range_label']}"
+                    : "Dari {$revenue['count']} pembayaran · {$revenue['range_label']}",
             ],
             [
                 'letter' => 'T',

@@ -28,6 +28,14 @@ Route::middleware(EnsureAdmin::class)->prefix('admin')->name('admin.')->group(fu
     Route::get('/reservations', [ReservationController::class, 'index'])->name('reservations.index');
     Route::get('/reservations/export', [ReservationController::class, 'export'])->name('reservations.export');
     Route::get('/reservations/{reservation}', [ReservationController::class, 'show'])->whereNumber('reservation')->name('reservations.show');
+    Route::post('/cancellations/{cancellationRequest}/approve', [\App\Http\Controllers\Manager\CancellationApprovalController::class, 'approve'])->whereNumber('cancellationRequest')->name('cancellations.approve');
+    Route::post('/cancellations/{cancellationRequest}/reject', [\App\Http\Controllers\Manager\CancellationApprovalController::class, 'reject'])->whereNumber('cancellationRequest')->name('cancellations.reject');
+
+    Route::get('/tarif-layanan', [\App\Http\Controllers\Manager\TaxServiceRateController::class, 'index'])->name('tax-service.index');
+    Route::post('/tarif-layanan/{outlet}', [\App\Http\Controllers\Manager\TaxServiceRateController::class, 'update'])->whereNumber('outlet')->name('tax-service.update');
+
+    Route::get('/reports', [\App\Http\Controllers\Manager\ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/export', [\App\Http\Controllers\Manager\ReportController::class, 'export'])->name('reports.export');
 
     Route::get('/outlets', [MasterDataController::class, 'index'])->name('outlets.index');
     Route::post('/outlets', [MasterDataController::class, 'storeOutlet'])->name('outlets.store');
@@ -40,6 +48,7 @@ Route::middleware(EnsureAdmin::class)->prefix('admin')->name('admin.')->group(fu
 
     Route::get('/tables', [TableController::class, 'index'])->name('tables.index');
     Route::post('/tables', [TableController::class, 'store'])->name('tables.store');
+    Route::post('/tables/bulk-delete', [TableController::class, 'bulkDestroy'])->name('tables.bulk-destroy');
     Route::put('/tables/{table}', [TableController::class, 'update'])->whereNumber('table')->name('tables.update');
     Route::delete('/tables/{table}', [TableController::class, 'destroy'])->whereNumber('table')->name('tables.destroy');
     Route::post('/floorplan/{area}', [TableController::class, 'storeFloorPlan'])->whereNumber('area')->name('floorplan.store');
@@ -49,6 +58,7 @@ Route::middleware(EnsureAdmin::class)->prefix('admin')->name('admin.')->group(fu
 
     Route::get('/menu', [MenuController::class, 'index'])->name('menu.index');
     Route::post('/menu', [MenuController::class, 'store'])->name('menu.store');
+    Route::post('/menu/bulk-delete', [MenuController::class, 'bulkDestroy'])->name('menu.bulk-destroy');
     Route::put('/menu/{menuItem}', [MenuController::class, 'update'])->whereNumber('menuItem')->name('menu.update');
     Route::delete('/menu/{menuItem}', [MenuController::class, 'destroy'])->whereNumber('menuItem')->name('menu.destroy');
     Route::post('/menu/categories', [MenuController::class, 'storeCategory'])->name('menu.categories.store');
@@ -63,6 +73,7 @@ Route::middleware(EnsureAdmin::class)->prefix('admin')->name('admin.')->group(fu
 
     Route::get('/content', [ContentController::class, 'index'])->name('content.index');
     Route::post('/content', [ContentController::class, 'store'])->name('content.store');
+    Route::post('/content/bulk-delete', [ContentController::class, 'bulkDestroy'])->name('content.bulk-destroy');
     Route::put('/content/hero', [ContentController::class, 'updateHero'])->name('content.hero.update');
     Route::post('/content/hero/slides', [ContentController::class, 'storeHeroSlide'])->name('content.hero.slides.store');
     Route::post('/content/hero/slides/{slideId}/toggle', [ContentController::class, 'toggleHeroSlide'])->where('slideId', '[A-Za-z0-9_-]+')->name('content.hero.slides.toggle');

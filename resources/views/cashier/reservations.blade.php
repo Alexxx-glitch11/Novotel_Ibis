@@ -8,7 +8,10 @@
         <h1>{{ __('cashier.reservations_title') }}</h1>
         <p>{{ __('cashier.reservations_subtitle') }}</p>
     </div>
-    <span class="cashier-outlet-badge">{{ $activeOutlet?->name ?? 'Semua outlet' }}</span>
+    <div class="flex flex-wrap items-center gap-2.5">
+        @include('partials.period-quick-filter', ['activePeriod' => $activePeriod ?? '', 'allLabel' => 'Jadwal Aktif'])
+        <span class="cashier-outlet-badge">{{ $activeOutlet?->name ?? 'Semua outlet' }}</span>
+    </div>
 </div>
 
 {{-- Filter Bar --}}

@@ -157,7 +157,7 @@ class CheckInController extends Controller
         }
 
         $data = $request->validate([
-            'guest_count_arrived' => ['required', 'integer', 'min:1', 'max:50'],
+            'guest_count_arrived' => ['required', 'integer', 'min:1', 'max:100'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -289,6 +289,19 @@ class CheckInController extends Controller
                 ]);
             }
 
+            $today = now(config('reservation.timezone', 'Asia/Jakarta'))->toDateString();
+            if ($locked->reservation_date && $locked->reservation_date->toDateString() > $today) {
+                throw ValidationException::withMessages([
+                    'reservation_status' => 'Status No-show hanya dapat ditandai pada hari jadwal reservasi atau setelahnya (tidak dapat menandai jadwal yang belum tiba).',
+                ]);
+            }
+
+            if ($locked->cancellationRequests()->where('status', 'pending')->exists()) {
+                throw ValidationException::withMessages([
+                    'reservation_status' => 'Reservasi ini memiliki permintaan pembatalan yang sedang menunggu keputusan Manager.',
+                ]);
+            }
+
             $locked->update(['reservation_status' => 'no_show']);
             $locked->qrToken()->update(['is_active' => false]);
 
@@ -344,6 +357,18 @@ class CheckInController extends Controller
                 ]);
             }
 
+            if ($locked->eventContent && ($locked->eventContent->allows_seat_booking || $locked->eventContent->uses_custom_layout)) {
+                throw ValidationException::withMessages([
+                    'table_ids' => 'Reservasi event dengan pilihan kursi atau denah khusus tidak dapat diubah melalui penetapan meja reguler.',
+                ]);
+            }
+
+            if (! $availability->canCashierAssignTables($locked)) {
+                throw ValidationException::withMessages([
+                    'table_ids' => 'Kasir tidak dapat mengganti tempat duduk yang sudah dipilih pelanggan. Penetapan atau penggabungan meja hanya diizinkan bila jumlah tamu melebihi kapasitas kursi meja tunggal yang tersedia.',
+                ]);
+            }
+
             $unoccupied = $availability->unoccupiedTables(
                 (int) $locked->outlets_id,
                 null,
@@ -394,7 +419,24 @@ class CheckInController extends Controller
             }
 
             $oldCodes = $locked->tables->pluck('table_code')->values()->all();
-            $locked->tables()->sync($chosen->pluck('tables_id')->all());
+            // Lock selected table rows and re-verify occupancy to prevent concurrent double-booking
+            $chosenIds = $chosen->pluck('tables_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+            \App\Models\Table::whereIn('tables_id', $chosenIds)->orderBy('tables_id')->lockForUpdate()->get();
+            $freshUnoccupiedIds = $availability->unoccupiedTables(
+                (int) $locked->outlets_id,
+                null,
+                $locked->reservation_date->toDateString(),
+                (string) $locked->start_time,
+                (string) $locked->end_time,
+                (int) $locked->reservations_id,
+            )->pluck('tables_id')->map(fn ($id) => (int) $id)->all();
+            if (array_diff($chosenIds, $freshUnoccupiedIds) !== []) {
+                throw ValidationException::withMessages([
+                    'table_ids' => 'Sebagian meja baru saja terpakai oleh transaksi lain. Silakan pilih ulang.',
+                ]);
+            }
+
+            $locked->tables()->sync($chosenIds);
             $newCodes = $chosen->pluck('table_code')->values()->all();
 
             $assignedLabel = $chosen->map(fn ($t) => $t->table_code . ($t->area ? ' (' . $t->area->name . ')' : ''))->implode(', ');
@@ -485,16 +527,20 @@ class CheckInController extends Controller
             return 'Pembayaran belum dikonfirmasi Finance.';
         }
 
+        if ($reservation->cancellationRequests()->where('status', 'pending')->exists()) {
+            return 'Reservasi ini memiliki permintaan pembatalan yang sedang menunggu keputusan Manager.';
+        }
+
         $tz = config('reservation.timezone', 'Asia/Jakarta');
         $now = now($tz);
-        $isTodayOrFuture = $reservation->reservation_date
-            && $reservation->reservation_date->toDateString() >= $now->toDateString();
+        $isToday = $reservation->reservation_date
+            && $reservation->reservation_date->toDateString() === $now->toDateString();
         $withinQrWindow = $qr && $qr->valid_from && $qr->valid_until
             && $now->greaterThanOrEqualTo($qr->valid_from)
             && $now->lessThanOrEqualTo($qr->valid_until);
 
-        if (! $isTodayOrFuture && ! $withinQrWindow) {
-            return 'Check-in hanya berlaku untuk reservasi yang masih aktif ('
+        if (! $isToday && ! $withinQrWindow) {
+            return 'Check-in hanya berlaku pada hari jadwal reservasi ('
                 . ($reservation->reservation_date?->format('d M Y') ?? '-')
                 . ').';
         }

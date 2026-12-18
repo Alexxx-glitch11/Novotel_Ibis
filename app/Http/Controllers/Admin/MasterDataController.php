@@ -19,7 +19,7 @@ class MasterDataController extends Controller
     {
         return view('admin.outlets', [
             'outlets' => Outlet::query()
-                ->with(['areas' => fn ($q) => $q->withCount('tables')->orderBy('name')])
+                ->with(['areas' => fn ($q) => $q->withCount('allAreaTables as tables_count')->orderBy('name')])
                 ->withCount(['tables', 'reservations'])
                 ->ordered()
                 ->get(),
@@ -72,6 +72,7 @@ class MasterDataController extends Controller
 
     public function toggleOutlet(Request $request, Outlet $outlet, AdminAuditLogger $audit): RedirectResponse
     {
+        $request->validate(['is_active' => ['required', 'boolean']]);
         $activate = $request->boolean('is_active');
         $old = ['is_active' => (bool) $outlet->is_active];
 
@@ -101,7 +102,7 @@ class MasterDataController extends Controller
             'description' => ['nullable', 'string', 'max:255'],
             'smoking_type' => ['nullable', 'string', Rule::in([Area::SMOKING_FREE, Area::SMOKING_AREA])],
         ]);
-        $data['smoking_type'] = $data['smoking_type'] ?: null;
+        $data['smoking_type'] = ($data['smoking_type'] ?? '') !== '' ? $data['smoking_type'] : null;
 
         DB::transaction(function () use ($data, $request, $audit): Area {
             $area = Area::create($data + ['is_active' => true]);
@@ -121,7 +122,14 @@ class MasterDataController extends Controller
             'is_active' => ['nullable', 'boolean'],
         ]);
         $data['smoking_type'] = ($data['smoking_type'] ?? '') !== '' ? $data['smoking_type'] : null;
-        $data['is_active'] = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $data['is_active'] = $request->boolean('is_active');
+
+        if (! $data['is_active'] && $area->is_active) {
+            $hasActive = $area->allAreaTables()->get()->contains(fn ($t) => $t->hasActiveBookings());
+            if ($hasActive) {
+                return back()->with('error', 'Area "' . $area->name . '" masih memiliki meja dengan reservasi atau hold aktif sehingga tidak dapat dinonaktifkan.');
+            }
+        }
 
         $old = $area->only(['name', 'description', 'smoking_type', 'is_active']);
         DB::transaction(function () use ($area, $data, $old, $request, $audit): void {
@@ -134,13 +142,14 @@ class MasterDataController extends Controller
 
     public function destroyArea(Request $request, Area $area, AdminAuditLogger $audit): RedirectResponse
     {
-        if ($area->tables()->exists()) {
-            return back()->with('error', 'Area "' . $area->name . '" masih memiliki meja. Hapus atau pindahkan meja terlebih dahulu.');
+        if ($area->allAreaTables()->exists()) {
+            return back()->with('error', 'Area "' . $area->name . '" masih memiliki meja atau kursi event. Hapus atau pindahkan terlebih dahulu.');
         }
 
         $old = $area->only(['outlets_id', 'name', 'description']);
         DB::transaction(function () use ($area, $old, $request, $audit): void {
             $id = (int) $area->areas_id;
+            \App\Models\Table::onlyTrashed()->where('areas_id', $id)->update(['areas_id' => null]);
             $area->delete();
             $audit->record($request, 'admin_area_deleted', 'area', $id, $old, null);
         });

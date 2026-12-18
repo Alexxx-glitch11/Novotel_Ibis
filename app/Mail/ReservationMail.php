@@ -52,8 +52,8 @@ abstract class ReservationMail extends Mailable
             'signedUrl' => $signedUrl,
             'manageUrl' => route('guest.reservations'),
             'ctaUrl' => $signedUrl,
-            'ctaLabel' => 'Lihat reservasi saya',
-            'ctaFootnote' => 'Tautan di atas langsung membuka halaman reservasi Anda tanpa perlu login ulang. Anda juga dapat mengecek kapan saja lewat menu Reservasi Saya menggunakan kode reservasi.',
+            'ctaLabel' => 'Lihat Detail Reservasi',
+            'ctaFootnote' => 'Tautan di atas dapat langsung digunakan untuk membuka halaman reservasi Anda tanpa perlu masuk kembali. Bapak/Ibu juga dapat memantau reservasi kapan saja melalui menu Reservasi Saya dengan memasukkan kode reservasi.',
         ];
     }
 }

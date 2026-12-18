@@ -24,8 +24,9 @@ class UserController extends Controller
     {
         $search = trim((string) $request->query('q', ''));
         $roleFilter = trim((string) $request->query('role', ''));
+        $statusFilter = trim((string) $request->query('status', ''));
 
-        $users = User::with(['outlet', 'outlets', 'roles.permissions'])
+        $users = User::with(['outlet', 'outlets', 'roles'])
             ->when($search !== '', function (Builder $q) use ($search): void {
                 $term = '%' . addcslashes($search, '%_\\') . '%';
                 $q->where(function (Builder $sub) use ($term): void {
@@ -37,21 +38,68 @@ class UserController extends Controller
             ->when($roleFilter !== '', function (Builder $q) use ($roleFilter): void {
                 $q->whereHas('roles', fn (Builder $r) => $r->where('name', $roleFilter)->where('guard_name', 'web'));
             })
+            ->when($statusFilter === 'active', fn (Builder $q) => $q->where('is_active', true))
+            ->when($statusFilter === 'inactive', fn (Builder $q) => $q->where('is_active', false))
             ->orderBy('name')
             ->paginate(10)
             ->withQueryString();
 
         $roles = Role::query()->where('guard_name', 'web')->whereIn('name', ['admin', 'manager', 'finance', 'kasir', 'cashier'])->orderBy('name')->get();
         $outlets = Outlet::ordered()->get();
-        $roleDescriptions = [
-            'kasir' => 'Jadwal, QR, check-in, permintaan batal',
-            'cashier' => 'Jadwal, QR, check-in, permintaan batal',
-            'finance' => 'Verifikasi dan laporan pembayaran',
-            'manager' => 'Persetujuan batal, tarif, laporan',
-            'admin' => 'Master data, pengguna, konfigurasi',
+
+        // Statistik real-time akun & distribusi per role (untuk card kanan interaktif)
+        $allUsers = User::with(['roles', 'outlets'])->get(['users_id', 'is_active', 'outlets_id']);
+        $userStats = [
+            'total' => $allUsers->count(),
+            'active' => $allUsers->where('is_active', true)->count(),
+            'inactive' => $allUsers->where('is_active', false)->count(),
+            'unassigned_outlets' => $allUsers->filter(function (User $u): bool {
+                if (! $u->is_active || $u->hasRole('admin')) {
+                    return false;
+                }
+
+                return $u->outlets->isEmpty() && empty($u->outlets_id);
+            })->count(),
         ];
 
-        return view('admin.users', compact('users', 'roles', 'outlets', 'roleDescriptions', 'search', 'roleFilter'));
+        $roleSummary = $roles->mapWithKeys(function (Role $role) use ($allUsers): array {
+            $matched = $allUsers->filter(fn (User $u) => $u->roles->contains('id', $role->id));
+
+            return [$role->name => [
+                'total' => $matched->count(),
+                'active' => $matched->where('is_active', true)->count(),
+            ]];
+        })->all();
+
+        // Riwayat aktivitas terbaru khusus manajemen akun & hak akses (untuk card bawah)
+        $recentUserAudits = AuditLog::with('user')
+            ->where(function (Builder $q): void {
+                $q->where('entity_type', 'user')
+                    ->orWhere('action', 'like', 'admin_user_%')
+                    ->orWhereIn('action', ['profile_updated', 'password_changed']);
+            })
+            ->orderByDesc('created_at')
+            ->orderByDesc('audit_logs_id')
+            ->limit(10)
+            ->get();
+
+        $targetIds = $recentUserAudits->pluck('entity_id')->filter()->unique()->values()->all();
+        $targetUserNames = $targetIds
+            ? User::whereIn('users_id', $targetIds)->pluck('name', 'users_id')->all()
+            : [];
+
+        return view('admin.users', compact(
+            'users',
+            'roles',
+            'outlets',
+            'search',
+            'roleFilter',
+            'statusFilter',
+            'userStats',
+            'roleSummary',
+            'recentUserAudits',
+            'targetUserNames',
+        ));
     }
 
     public function store(Request $request, AdminAuditLogger $audit): RedirectResponse
@@ -61,10 +109,10 @@ class UserController extends Controller
             'email' => ['required', 'email', 'max:100', 'unique:users,email'],
             'phone_number' => ['nullable', 'string', 'max:20'],
             'outlet_scope' => ['nullable', 'string'],
-            'outlets_id' => ['nullable', 'array', 'max:2'],
+            'outlets_id' => ['nullable', 'array'],
             'outlets_id.*' => ['required', 'integer', 'distinct', 'exists:outlets,outlets_id'],
             'role_id' => ['required', 'integer', Rule::exists('roles', 'id')->where('guard_name', 'web')],
-            'password' => ['nullable', 'string', 'min:12', 'confirmed'],
+            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
         ]);
         $role = Role::where('guard_name', 'web')->findOrFail($data['role_id']);
         abort_unless(in_array($role->name, ['admin', 'manager', 'finance', 'kasir', 'cashier'], true), 403);
@@ -101,10 +149,10 @@ class UserController extends Controller
             'email' => ['required', 'email', 'max:100', Rule::unique('users', 'email')->ignore($user->users_id, 'users_id')],
             'phone_number' => ['nullable', 'string', 'max:20'],
             'outlet_scope' => ['nullable', 'string'],
-            'outlets_id' => ['nullable', 'array', 'max:2'],
+            'outlets_id' => ['nullable', 'array'],
             'outlets_id.*' => ['required', 'integer', 'distinct', 'exists:outlets,outlets_id'],
             'role_id' => ['required', 'integer', Rule::exists('roles', 'id')->where('guard_name', 'web')],
-            'password' => ['nullable', 'string', 'min:12', 'confirmed'],
+            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
         ]);
 
         $role = Role::where('guard_name', 'web')->findOrFail($data['role_id']);
@@ -155,7 +203,7 @@ class UserController extends Controller
     {
         $data = $request->validate([
             'outlet_scope' => ['nullable', 'string'],
-            'outlets_id' => ['nullable', 'array', 'max:2'],
+            'outlets_id' => ['nullable', 'array'],
             'outlets_id.*' => ['required', 'integer', 'distinct', 'exists:outlets,outlets_id'],
         ]);
         $outletIds = $this->resolveOutletIds($data['outlet_scope'] ?? null, $data['outlets_id'] ?? []);
@@ -216,7 +264,7 @@ class UserController extends Controller
             return back()->with('error', 'Akun yang sedang digunakan tidak dapat dihapus.');
         }
 
-        if ($user->hasRole('admin')) {
+        if ($user->is_active && $user->hasRole('admin')) {
             $activeAdmins = User::query()
                 ->where('is_active', true)
                 ->whereHas('roles', fn ($query) => $query->where('name', 'admin')->where('guard_name', 'web'))

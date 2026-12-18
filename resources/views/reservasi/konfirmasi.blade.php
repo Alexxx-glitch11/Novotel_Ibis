@@ -291,16 +291,26 @@
     $bankAccounts = $settings->bankAccounts(true);
     $bankGroups = collect($bankAccounts)->groupBy('category');
     $selectedBankAcc = old('bank_destination', $payment?->bank_destination ?: ($bankAccounts[0]['account_number'] ?? ''));
-    $confirmed = $paymentStatus === 'paid' && $reservation->reservation_status === 'confirmed';
-    $showStatusModal = $confirmed || $paymentStatus === 'pending_verification';
+    $fmtRate = fn ($r) => rtrim(rtrim(number_format((float) $r, 2, ',', '.'), '0'), ',');
+    $confirmed = $paymentStatus === 'paid' && in_array($reservation->reservation_status, ['confirmed', 'partially_arrived', 'checked_in'], true);
+    $isTerminalClosed = in_array($reservation->reservation_status, ['completed', 'cancelled', 'no_show', 'expired'], true);
+    $canUploadProof = $reservation->reservation_status === 'pending_payment'
+        && in_array($paymentStatus, ['unpaid', 'rejected'], true)
+        && (! $reservation->payment_due_at || $reservation->payment_due_at->isFuture());
+    $showStatusModal = $confirmed || ($reservation->reservation_status === 'pending_payment' && $paymentStatus === 'pending_verification');
     $reservationTable = $reservation->tables->first();
-    $statusText = $confirmed
-        ? __('confirm.st_confirmed')
-        : ($paymentStatus === 'pending_verification'
-            ? __('confirm.st_verifying')
-            : ($paymentStatus === 'rejected'
-                ? (app()->getLocale() === 'en' ? 'Proof rejected — re-upload needed' : 'Bukti ditolak — unggah ulang')
-                : __('confirm.st_unpaid')));
+    $statusText = match (true) {
+        $reservation->reservation_status === 'completed' => $loc === 'en' ? 'Visit completed' : 'Kunjungan selesai',
+        $reservation->reservation_status === 'cancelled' => $loc === 'en' ? 'Cancelled' : 'Dibatalkan',
+        $reservation->reservation_status === 'no_show' => $loc === 'en' ? 'No-show' : 'Tidak hadir (No-show)',
+        $reservation->reservation_status === 'expired' => $loc === 'en' ? 'Expired' : 'Kedaluwarsa',
+        $reservation->reservation_status === 'checked_in' => $loc === 'en' ? 'Checked in' : 'Sudah check-in',
+        $reservation->reservation_status === 'partially_arrived' => $loc === 'en' ? 'Partially arrived' : 'Sebagian hadir',
+        $confirmed => __('confirm.st_confirmed'),
+        $paymentStatus === 'pending_verification' => __('confirm.st_verifying'),
+        $paymentStatus === 'rejected' => $loc === 'en' ? 'Proof rejected — re-upload needed' : 'Bukti ditolak — unggah ulang',
+        default => __('confirm.st_unpaid'),
+    };
     $guestsText = trans_choice('confirm.guests_count', $reservation->guest_count, ['count' => $reservation->guest_count]);
     $jsText = [
     'sending' => __('confirm.sending'),
@@ -355,9 +365,13 @@
                 $tz = config('reservation.timezone');
                 $dueAt = $reservation->payment_due_at?->copy()->timezone($tz)->locale('id');
                 $dueLabel = $dueAt ? $dueAt->translatedFormat('l, d F Y H:i') . ' WIB' : null;
-                $displayDueAt = ($reservation->created_at ?? now())->copy()->addMinutes($settings->paymentWindowMinutes());
-                if ($reservation->payment_due_at && $displayDueAt->gt($reservation->payment_due_at)) {
+                if ($paymentStatus === 'rejected' && $reservation->payment_due_at) {
                     $displayDueAt = $reservation->payment_due_at->copy();
+                } else {
+                    $displayDueAt = ($reservation->created_at ?? now())->copy()->addMinutes($settings->paymentWindowMinutes());
+                    if ($reservation->payment_due_at && $displayDueAt->gt($reservation->payment_due_at)) {
+                        $displayDueAt = $reservation->payment_due_at->copy();
+                    }
                 }
                 $displayDueLabel = $displayDueAt->timezone($tz)->locale('id')->translatedFormat('l, d F Y H:i') . ' WIB';
             @endphp
@@ -446,8 +460,8 @@
                     <div class="flex justify-between gap-4 bg-[#f0f2fa] px-4 py-3 text-sm font-medium text-slate-700"><span>{{ __('ui.menu_subtotal') }}</span><span>{{ $money($reservation->subtotal) }}</span></div>
                 </div>
                 <dl class="ml-auto mt-2 max-w-md space-y-2 px-2 text-sm text-slate-700">
-                    <div class="flex justify-between gap-4"><dt>{{ __('ui.service_charge', ['rate' => number_format((float) $reservation->service_rate_percent, 0)]) }}</dt><dd>{{ $money($reservation->service_amount) }}</dd></div>
-                    <div class="flex justify-between gap-4"><dt>{{ __('ui.tax', ['rate' => number_format((float) $reservation->tax_rate_percent, 0)]) }}</dt><dd>{{ $money($reservation->tax_amount) }}</dd></div>
+                    <div class="flex justify-between gap-4"><dt>{{ __('ui.service_charge', ['rate' => $fmtRate($reservation->service_rate_percent)]) }}</dt><dd>{{ $money($reservation->service_amount) }}</dd></div>
+                    <div class="flex justify-between gap-4"><dt>{{ __('ui.tax', ['rate' => $fmtRate($reservation->tax_rate_percent)]) }}</dt><dd>{{ $money($reservation->tax_amount) }}</dd></div>
                     <div class="flex justify-between gap-4 border-t border-slate-200 pt-2 font-bold text-[#24215f]"><dt>{{ __('ui.total_payment') }}</dt><dd>{{ $money($reservation->grand_total) }}</dd></div>
                 </dl>
             </section>
@@ -471,7 +485,7 @@
                                             @foreach ($groupItems as $bank)
                                                 <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#fbfcfe] p-3.5 transition hover:border-[#24215f]/40 has-[:checked]:border-[#24215f] has-[:checked]:bg-indigo-50/40">
                                                     <div class="flex min-w-0 items-start gap-2.5">
-                                                        @if ($paymentStatus !== 'pending_verification' && ! $confirmed)
+                                                        @if ($canUploadProof)
                                                             <input type="radio" name="bank_destination"
                                                                    value="{{ $bank['account_number'] }}"
                                                                    @checked($selectedBankAcc === $bank['account_number'])
@@ -503,6 +517,11 @@
                             <svg class="size-12 {{ $confirmed ? 'text-emerald-600' : 'text-amber-600' }}" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="24" cy="24" r="18"/><path d="m15 24 6 6 13-14"/></svg>
                             <span class="mt-3 font-semibold text-slate-800">{{ $confirmed ? __('confirm.verified_title') : __('confirm.sent_title') }}</span>
                             <span class="mt-2 text-sm text-slate-500">{{ $confirmed ? __('confirm.verified_body') : __('confirm.sent_body') }}</span>
+                        </div>
+                    @elseif (! $canUploadProof)
+                        <div class="mt-6 flex min-h-40 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center">
+                            <span class="font-semibold text-slate-700">{{ $statusText }}</span>
+                            <span class="mt-1.5 text-sm text-slate-500">Reservasi ini sudah ditutup atau tidak lagi menerima unggahan bukti pembayaran.</span>
                         </div>
                     @else
                         <div id="proof-dropzone" class="proof-upload-box">
@@ -539,10 +558,10 @@
                 </section>
                 <footer class="mt-6 grid gap-4 border-t border-slate-400 py-4 md:grid-cols-[.8fr_1.2fr] md:items-center md:px-4">
                     <div><p class="text-xs text-slate-500">{{ __('confirm.total_label') }}</p><p class="mt-1 text-2xl font-bold text-slate-800">{{ $money($reservation->grand_total) }}</p></div>
-                    @if ($confirmed || $paymentStatus === 'pending_verification')
+                    @if ($confirmed || $paymentStatus === 'pending_verification' || ! $canUploadProof)
                         <button type="button" disabled class="flex min-h-14 cursor-not-allowed items-center justify-center gap-3 rounded-xl bg-[#24215f] px-6 py-4 text-sm font-semibold text-white opacity-70">
                             <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
-                            {{ $confirmed ? __('confirm.btn_verified') : __('confirm.st_verifying') }}
+                            {{ $confirmed ? __('confirm.btn_verified') : ($paymentStatus === 'pending_verification' ? __('confirm.st_verifying') : $statusText) }}
                         </button>
                     @else
                         <button id="submit-proof" type="submit" disabled class="flex min-h-14 items-center justify-center gap-3 rounded-xl bg-[#24215f] px-6 py-4 text-sm font-semibold text-white transition hover:bg-[#181644] disabled:cursor-not-allowed disabled:opacity-50">
@@ -617,8 +636,8 @@
                 </div>
                 <dl class="mt-2 space-y-1.5 border-t border-slate-200 pt-2.5 text-slate-600">
                     <div class="flex justify-between gap-3"><dt>{{ __('ui.menu_subtotal') }}</dt><dd class="font-medium text-slate-800">{{ $money($reservation->subtotal) }}</dd></div>
-                    <div class="flex justify-between gap-3"><dt>{{ __('ui.service_charge', ['rate' => number_format((float) $reservation->service_rate_percent, 0)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($reservation->service_amount) }}</dd></div>
-                    <div class="flex justify-between gap-3"><dt>{{ __('ui.tax', ['rate' => number_format((float) $reservation->tax_rate_percent, 0)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($reservation->tax_amount) }}</dd></div>
+                    <div class="flex justify-between gap-3"><dt>{{ __('ui.service_charge', ['rate' => $fmtRate($reservation->service_rate_percent)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($reservation->service_amount) }}</dd></div>
+                    <div class="flex justify-between gap-3"><dt>{{ __('ui.tax', ['rate' => $fmtRate($reservation->tax_rate_percent)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($reservation->tax_amount) }}</dd></div>
                     <div class="flex justify-between gap-3 border-t border-slate-200 pt-2 text-sm font-bold text-[#24215f]"><dt>{{ __('ui.total_payment') }}</dt><dd>{{ $money($reservation->grand_total) }}</dd></div>
                 </dl>
             </div>
@@ -664,7 +683,7 @@
                     <div class="flex justify-between gap-3 border-t border-slate-100 pt-2"><dt class="text-slate-500">{{ __('confirm.m_total') }}</dt><dd class="text-right font-semibold text-slate-900">{{ $money($reservation->grand_total) }}</dd></div>
                 </dl>
                 @if ($confirmed && $qrDataUri)
-                    <div class="mx-auto mt-5 w-fit rounded-lg border border-slate-200 bg-white p-2"><img src="{{ $qrDataUri }}" alt="{{ __('confirm.qr_alt', ['code' => $reservation->reservation_code]) }}" width="144" height="144" class="size-36"></div>
+                    <div class="mx-auto mt-5 w-fit overflow-hidden rounded-xl shadow-sm ring-1 ring-slate-200"><img src="{{ $qrDataUri }}" alt="{{ __('confirm.qr_alt', ['code' => $reservation->reservation_code]) }}" width="176" height="176" class="block size-44"></div>
                 @elseif (! $confirmed)
                     <div class="mx-auto mt-5 flex size-40 flex-col items-center justify-center rounded-lg border border-dashed border-amber-300 bg-amber-50 text-center" role="status" aria-label="{{ __('confirm.qr_locked_aria') }}">
                         <svg class="size-10 text-amber-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg>

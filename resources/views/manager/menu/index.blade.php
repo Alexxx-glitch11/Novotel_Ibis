@@ -62,18 +62,48 @@
     <nav aria-label="Filter kategori menu" class="mt-4 flex flex-wrap gap-2">
         <a href="{{ route('manager.menu.index', ['outlet' => $outlet->outlets_id, 'q' => request('q')]) }}" class="rounded-lg border px-4 py-2 text-xs font-semibold {{ ! $activeCategory ? 'border-[#24215f] bg-[#24215f] text-white' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100' }}">{{ __('manager.menu_filter_all') }}</a>
         @foreach ($categories as $category)
-            <a href="{{ route('manager.menu.index', ['outlet' => $outlet->outlets_id, 'category' => $category->menu_categories_id, 'q' => request('q')]) }}" class="rounded-lg border px-4 py-2 text-xs font-semibold {{ $activeCategory === $category->menu_categories_id ? 'border-[#24215f] bg-[#24215f] text-white' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100' }}">{{ $category->name }}</a>
+            <div class="inline-flex items-center overflow-hidden rounded-lg border {{ $activeCategory === $category->menu_categories_id ? 'border-[#24215f] bg-[#24215f] text-white' : 'border-slate-200 bg-slate-50 text-slate-600' }}">
+                <a href="{{ route('manager.menu.index', ['outlet' => $outlet->outlets_id, 'category' => $category->menu_categories_id, 'q' => request('q')]) }}"
+                   class="px-3.5 py-2 text-xs font-semibold transition hover:opacity-85">
+                    {{ $category->name }} <span class="opacity-70">({{ $category->menu_items_count ?? 0 }})</span>
+                </a>
+                @if ((int) ($category->menu_items_count ?? 0) === 0)
+                    <form method="POST" action="{{ route('manager.menu-categories.destroy', $category) }}"
+                          data-confirm="Hapus kategori kosong '{{ $category->name }}'?" class="inline">
+                        @csrf @method('DELETE')
+                        <button type="submit" title="Hapus kategori kosong"
+                                class="border-l px-2 py-2 text-xs font-bold {{ $activeCategory === $category->menu_categories_id ? 'border-white/20 text-white/90 hover:bg-white/15' : 'border-slate-200 text-rose-600 hover:bg-rose-50' }}">
+                            ×
+                        </button>
+                    </form>
+                @endif
+            </div>
         @endforeach
         @if ($categories->isEmpty())<span class="self-center text-xs text-slate-400">{{ __('manager.menu_category_empty') }}</span>@endif
     </nav>
 
+    @if ($menuItems->isNotEmpty())
+        <form id="manager-menu-bulk-form" method="POST" action="{{ route('manager.menu.bulk-destroy') }}" hidden
+              onsubmit="return confirm('Hapus ' + this.querySelectorAll('input[name=&quot;menu_ids[]&quot;]').length + ' menu terpilih?');"
+              class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/80 px-4 py-2.5 text-xs">
+            @csrf
+            <div id="manager-menu-bulk-inputs"></div>
+            <span class="font-semibold text-red-900" id="manager-menu-bulk-count">0 menu dipilih</span>
+            <div class="flex items-center gap-2">
+                <button type="button" id="manager-menu-bulk-clear" class="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
+                <button type="submit" class="rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700">Hapus Terpilih</button>
+            </div>
+        </form>
+    @endif
+
     <div class="mt-5 overflow-x-auto">
         <table class="w-full text-left text-sm">
-            <thead><tr class="border-b border-slate-200 text-[10px] font-semibold uppercase tracking-wider text-slate-500"><th class="py-3 pr-4">{{ __('manager.menu_col_name') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_category') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_price') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_outlet') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_availability') }}</th><th class="py-3 pl-3 text-right">{{ __('manager.menu_col_action') }}</th></tr></thead>
+            <thead><tr class="border-b border-slate-200 text-[10px] font-semibold uppercase tracking-wider text-slate-500"><th class="w-9 py-3 pr-2"><input type="checkbox" id="manager-menu-select-all" aria-label="Pilih semua menu" class="size-4 cursor-pointer accent-[#24215f]"></th><th class="py-3 pr-4">{{ __('manager.menu_col_name') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_category') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_price') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_outlet') }}</th><th class="px-3 py-3">{{ __('manager.menu_col_availability') }}</th><th class="py-3 pl-3 text-right">{{ __('manager.menu_col_action') }}</th></tr></thead>
             <tbody class="divide-y divide-slate-100">
                 @forelse ($menuItems as $item)
                     @php $payload = ['menu_items_id' => $item->menu_items_id, 'menu_categories_id' => $item->menu_categories_id, 'name' => $item->name, 'description' => $item->description, 'price' => (float) $item->price, 'image_path' => $item->image_path, 'image_url' => $item->image_path ? asset($item->image_path) : null, 'is_available' => $item->is_available]; @endphp
                     <tr>
+                        <td class="py-3 pr-2"><input type="checkbox" class="js-manager-menu-check size-4 cursor-pointer accent-[#24215f]" value="{{ $item->menu_items_id }}" aria-label="Pilih {{ $item->name }}"></td>
                         <td class="py-3 pr-4"><div class="flex items-center gap-3">
                             @if ($item->image_path)<img src="{{ asset($item->image_path) }}" alt="" class="size-11 rounded-lg object-cover ring-1 ring-slate-200">@else<div class="grid size-11 place-items-center rounded-lg bg-slate-100 text-slate-400" aria-hidden="true">🍽</div>@endif
                             <div class="min-w-0"><p class="font-semibold text-slate-800">{{ $item->name }}</p>@if($item->description)<p class="mt-0.5 max-w-sm truncate text-xs text-slate-400">{{ $item->description }}</p>@endif</div>
@@ -82,10 +112,16 @@
                         <td class="px-3 py-3 font-semibold text-slate-800">Rp{{ number_format((float) $item->price, 0, ',', '.') }}</td>
                         <td class="px-3 py-3 text-slate-500">{{ $outlet->name }}</td>
                         <td class="px-3 py-3"><span class="text-xs font-semibold {{ $item->is_available ? 'text-emerald-700' : 'text-amber-700' }}">{{ $item->is_available ? __('manager.menu_available') : __('manager.menu_unavailable') }}</span></td>
-                        <td class="py-3 pl-3 text-right"><button type="button" class="js-edit-menu font-semibold text-[#24215f] hover:underline" data-item="{{ json_encode($payload, JSON_HEX_APOS | JSON_HEX_QUOT) }}">{{ __('manager.menu_edit') }}</button></td>
+                        <td class="py-3 pl-3 text-right whitespace-nowrap">
+                            <button type="button" class="js-edit-menu font-semibold text-[#24215f] hover:underline" data-item="{{ json_encode($payload, JSON_HEX_APOS | JSON_HEX_QUOT) }}">{{ __('manager.menu_edit') }}</button>
+                            <form method="POST" action="{{ route('manager.menu.destroy', $item) }}" class="ml-3 inline" data-confirm="Hapus menu '{{ $item->name }}'?">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="font-semibold text-red-600 hover:underline">Hapus</button>
+                            </form>
+                        </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="py-12 text-center text-sm text-slate-400">{{ __('manager.menu_empty') }}</td></tr>
+                    <tr><td colspan="7" class="py-12 text-center text-sm text-slate-400">{{ __('manager.menu_empty') }}</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -118,7 +154,8 @@
                 </div>
                 <div><label for="menu-name" class="{{ $label }}">{{ __('manager.menu_name') }}</label><input id="menu-name" name="name" value="{{ old('_form') === 'menu' ? old('name') : '' }}" maxlength="100" required placeholder="{{ __('manager.menu_name_example') }}" class="{{ $input }}"></div>
                 <div><label for="menu-price" class="{{ $label }}">{{ __('manager.menu_price') }}</label><input id="menu-price" name="price" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9.,]*" value="{{ old('_form') === 'menu' ? old('price') : '' }}" required placeholder="95000" aria-describedby="menu-price-help" class="{{ $input }}"><p id="menu-price-help" class="mt-1 text-[11px] text-slate-400">{{ __('manager.menu_price_help') }}</p></div>
-                <div class="sm:col-span-2"><label for="menu-category" class="{{ $label }}">{{ __('manager.menu_col_category') }}</label><select id="menu-category" name="menu_categories_id" required class="{{ $input }}"><option value="">{{ __('manager.menu_choose_category') }}</option>@foreach($categories as $category)<option value="{{ $category->menu_categories_id }}" @selected((string) old('menu_categories_id', '') === (string) $category->menu_categories_id)>{{ $category->name }}</option>@endforeach</select>
+                <div class="sm:col-span-2"><label for="menu-category" class="{{ $label }}">{{ __('manager.menu_col_category') }} <span class="font-normal text-slate-400">(otomatis disarankan dari nama menu)</span></label><select id="menu-category" name="menu_categories_id" required class="{{ $input }}"><option value="">{{ __('manager.menu_choose_category') }}</option>@foreach($categories as $category)<option value="{{ $category->menu_categories_id }}" @selected((string) old('menu_categories_id', '') === (string) $category->menu_categories_id)>{{ $category->name }}</option>@endforeach</select>
+                    <div id="menu-category-auto-hint" class="mt-1.5 hidden flex flex-wrap items-center gap-2"></div>
                     @if ($categories->isEmpty())<p class="mt-1 text-xs text-amber-700">{{ __('manager.menu_category_first') }}</p>@endif
                 </div>
                 <div class="sm:col-span-2"><label for="menu-description" class="{{ $label }}">{{ __('manager.menu_description') }}</label><textarea id="menu-description" name="description" rows="3" maxlength="5000" placeholder="{{ __('manager.menu_description_help') }}" class="{{ $input }}">{{ old('_form') === 'menu' ? old('description') : '' }}</textarea></div>
@@ -134,6 +171,7 @@
 @endsection
 
 @push('scripts')
+<script src="{{ asset('js/menu-auto-category.js') }}?v={{ filemtime(public_path('js/menu-auto-category.js')) }}"></script>
 <script>
 (() => {
     const modal = document.getElementById('menu-modal');
@@ -144,6 +182,9 @@
     const imageInput = document.getElementById('menu-image');
     const priceInput = document.getElementById('menu-price');
     const categoryForm = document.getElementById('category-form');
+    const autoCategory = window.initMenuAutoCategory?.({
+        rules: @json(\App\Services\MenuCategoryClassifier::rules()),
+    });
     const defaults = {
         name: @json(old('_form') === 'menu' ? old('name') : ''),
         description: @json(old('_form') === 'menu' ? old('description') : ''),
@@ -163,6 +204,7 @@
         preview.removeAttribute('src');
         preview.classList.add('hidden');
         placeholder.classList.remove('hidden');
+        autoCategory?.reset();
     }
     function openModal(item = null) {
         resetForm();
@@ -177,6 +219,7 @@
         form.elements.price.value = Math.round(Number(item.price));
             form.elements.menu_categories_id.value = item.menu_categories_id;
             form.elements.is_available.checked = item.is_available;
+            autoCategory?.pause();
             if (item.image_path) {
                 preview.src = item.image_url;
                 preview.classList.remove('hidden');
@@ -221,6 +264,36 @@
         modal.classList.remove('hidden');
         modal.classList.add('flex');
     }
+
+    // Bulk Delete Menu Manager
+    const bulkForm = document.getElementById('manager-menu-bulk-form');
+    const bulkInputs = document.getElementById('manager-menu-bulk-inputs');
+    const bulkCount = document.getElementById('manager-menu-bulk-count');
+    const selectAll = document.getElementById('manager-menu-select-all');
+    const checks = Array.from(document.querySelectorAll('.js-manager-menu-check'));
+
+    function syncMenuBulk() {
+        const picked = checks.filter(c => c.checked).map(c => c.value);
+        if (bulkForm) bulkForm.hidden = picked.length === 0;
+        if (bulkCount) bulkCount.textContent = `${picked.length} menu dipilih`;
+        if (bulkInputs) {
+            bulkInputs.innerHTML = '';
+            picked.forEach(id => {
+                const inp = document.createElement('input');
+                inp.type = 'hidden';
+                inp.name = 'menu_ids[]';
+                inp.value = id;
+                bulkInputs.appendChild(inp);
+            });
+        }
+        if (selectAll) {
+            selectAll.checked = checks.length > 0 && picked.length === checks.length;
+            selectAll.indeterminate = picked.length > 0 && picked.length < checks.length;
+        }
+    }
+    selectAll?.addEventListener('change', () => { checks.forEach(c => { c.checked = selectAll.checked; }); syncMenuBulk(); });
+    checks.forEach(c => c.addEventListener('change', syncMenuBulk));
+    document.getElementById('manager-menu-bulk-clear')?.addEventListener('click', () => { checks.forEach(c => { c.checked = false; }); syncMenuBulk(); });
 })();
 </script>
 @endpush

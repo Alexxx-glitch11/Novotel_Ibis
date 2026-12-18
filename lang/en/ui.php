@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'site_title'      => 'DINEA – Dining Experience | Novotel & ibis Yogyakarta International Airport',
+    'site_title'      => 'DINEA – Dining Experience | Novotel & Ibis Yogyakarta International Airport',
     'open_menu'       => 'Open menu',
     'nav_home'        => 'Home',
     'nav_restaurant'  => 'Restaurant',
@@ -26,7 +26,7 @@ return [
     'ibis_desc'       => 'A relaxed atmosphere with delicious menus for everyone. Ideal for unwinding any time of the day.',
     'ibis_btn'        => 'Choose Ibis',
 
-    'footer'          => 'Novotel & Ibis Hotels Reservation. All rights reserved.',
+    'footer'          => 'DINEA — Dining Experience Platform · Novotel & Ibis Yogyakarta International Airport. All rights reserved.',
     'language'        => 'Language',
     'back'              => 'Back',
     'table_title'       => 'Reserve your table',

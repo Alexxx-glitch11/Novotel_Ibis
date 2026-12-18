@@ -114,10 +114,11 @@
                         </tbody>
                     </table>
                 </div>
+                @php $fmtRate = fn ($r) => rtrim(rtrim(number_format((float) $r, 2, ',', '.'), '0'), ','); @endphp
                 <dl class="ml-auto mt-4 max-w-md space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
                     <div class="flex justify-between gap-4"><dt class="text-slate-600">{{ __('ui.menu_subtotal') }}</dt><dd class="font-medium text-slate-800">{{ $money($subtotal) }}</dd></div>
-                    <div class="flex justify-between gap-4"><dt class="text-slate-600">{{ __('ui.service_charge', ['rate' => number_format($serviceRate, 0)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($serviceAmount) }}</dd></div>
-                    <div class="flex justify-between gap-4"><dt class="text-slate-600">{{ __('ui.tax', ['rate' => number_format($taxRate, 0)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($taxAmount) }}</dd></div>
+                    <div class="flex justify-between gap-4"><dt class="text-slate-600">{{ __('ui.service_charge', ['rate' => $fmtRate($serviceRate)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($serviceAmount) }}</dd></div>
+                    <div class="flex justify-between gap-4"><dt class="text-slate-600">{{ __('ui.tax', ['rate' => $fmtRate($taxRate)]) }}</dt><dd class="font-medium text-slate-800">{{ $money($taxAmount) }}</dd></div>
                     <div class="flex justify-between gap-4 border-t border-slate-200 pt-3 text-base font-bold"><dt>{{ __('ui.total_payment') }}</dt><dd class="text-[#24215f]">{{ $money($grandTotal) }}</dd></div>
                 </dl>
             </section>

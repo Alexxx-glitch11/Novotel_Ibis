@@ -17,7 +17,9 @@ class TaxServiceRateController extends Controller
 {
     public function index(Request $request): View
     {
-        $outletQuery = Outlet::where('is_active', true)->ordered();
+        $outletQuery = $request->routeIs('admin.*')
+            ? Outlet::ordered()
+            : Outlet::where('is_active', true)->ordered();
         app(OutletAccess::class)->scope($outletQuery, $request->user());
         $outlets = $outletQuery->get();
         $outletFilter = $request->query('outlet', 'all');
@@ -27,10 +29,16 @@ class TaxServiceRateController extends Controller
             $displayOutlets = $outlets->where('outlets_id', (int) $outletFilter);
         }
 
-        // Ambil rate aktif / terbaru per outlet
+        // Ambil rate aktif hari ini (dan jadwal terbaru bila ada tarif masa depan) per outlet
         $outletRates = [];
+        $outletScheduledRates = [];
         foreach ($outlets as $outlet) {
-            $outletRates[$outlet->outlets_id] = TaxServiceRate::latestFor((int) $outlet->outlets_id);
+            $active = TaxServiceRate::activeFor((int) $outlet->outlets_id);
+            $latest = TaxServiceRate::latestFor((int) $outlet->outlets_id);
+            $outletRates[$outlet->outlets_id] = $active ?? $latest;
+            if ($latest && (! $active || $latest->tax_service_rates_id !== $active->tax_service_rates_id)) {
+                $outletScheduledRates[$outlet->outlets_id] = $latest;
+            }
         }
 
         // Ambil riwayat audit log perubahan tarif
@@ -45,6 +53,7 @@ class TaxServiceRateController extends Controller
             'outlets',
             'displayOutlets',
             'outletRates',
+            'outletScheduledRates',
             'history',
             'outletFilter'
         ));
@@ -66,21 +75,34 @@ class TaxServiceRateController extends Controller
             'effective_from.date' => 'Format tanggal tidak valid.',
         ]);
 
-        $effectiveDate = Carbon::parse($validated['effective_from'])->toDateString();
-        $latest = TaxServiceRate::latestFor((int) $outlet->outlets_id);
-        if ($latest && $effectiveDate < $latest->effective_from->toDateString()) {
-            return back()->withInput()->withErrors([
-                'effective_from' => 'Tanggal berlaku tidak boleh lebih awal dari tarif saat ini ('
-                    . $latest->effective_from->format('d/m/Y') . ').',
-            ]);
-        }
+        $tz = config('reservation.timezone', 'Asia/Jakarta');
+        $today = Carbon::now($tz)->toDateString();
+        $effectiveDate = Carbon::parse($validated['effective_from'], $tz)->toDateString();
 
-        DB::transaction(function () use ($request, $outlet, $validated, $effectiveDate): void {
-            // Tarif terbaru sebelum perubahan ini (dikunci agar tidak bentrok)
-            $oldRate = TaxServiceRate::where('outlets_id', $outlet->outlets_id)
+        DB::transaction(function () use ($request, $outlet, $validated, $effectiveDate, $today): void {
+            // Kunci semua baris tarif outlet ini agar tidak terjadi race condition
+            $allRates = TaxServiceRate::where('outlets_id', $outlet->outlets_id)
                 ->orderByDesc('effective_from')
                 ->orderByDesc('tax_service_rates_id')
                 ->lockForUpdate()
+                ->get();
+
+            $activeNow = $allRates->first(fn (TaxServiceRate $r) => $r->effective_from->toDateString() <= $today);
+            if ($activeNow && $effectiveDate < $activeNow->effective_from->toDateString()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'effective_from' => 'Tanggal berlaku tidak boleh lebih awal dari tarif aktif saat ini ('
+                        . $activeNow->effective_from->format('d/m/Y') . ').',
+                ]);
+            }
+
+            // Hapus jadwal masa depan yang belum mulai apabila ada tarif baru dengan tanggal berlaku <= jadwal tersebut
+            $allRates
+                ->filter(fn (TaxServiceRate $r) => $r->effective_from->toDateString() > $today && $r->effective_from->toDateString() > $effectiveDate)
+                ->each(fn (TaxServiceRate $r) => $r->delete());
+
+            $oldRate = TaxServiceRate::where('outlets_id', $outlet->outlets_id)
+                ->orderByDesc('effective_from')
+                ->orderByDesc('tax_service_rates_id')
                 ->first();
 
             $oldTax = $oldRate ? (float) $oldRate->tax_rate : null;

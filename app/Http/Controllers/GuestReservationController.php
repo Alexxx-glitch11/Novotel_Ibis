@@ -4,12 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\CancellationRequest;
 use App\Models\Reservation;
+use App\Models\Table;
+use App\Services\ReservationQrCode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -56,7 +59,10 @@ class GuestReservationController extends Controller
             ->with([
                 'outlet',
                 'tables.area',
+                'items',
                 'latestPayment',
+                'qrToken',
+                'eventContent',
                 'cancellationRequests' => fn ($q) => $q->latest('cancellation_requests_id'),
             ]);
 
@@ -147,10 +153,11 @@ class GuestReservationController extends Controller
             ], now()->addMinutes(self::OTP_TTL_MINUTES));
 
             try {
-                Mail::raw(
-                    __('history.otp_mail_body', ['code' => $code, 'minutes' => self::OTP_TTL_MINUTES]),
-                    fn ($message) => $message->to($email)->subject(__('history.otp_mail_subject'))
-                );
+                Mail::send('emails.guest.otp', [
+                    'code'    => $code,
+                    'email'   => $email,
+                    'minutes' => self::OTP_TTL_MINUTES,
+                ], fn ($message) => $message->to($email)->subject(__('history.otp_mail_subject')));
             } catch (\Throwable $e) {
                 report($e);   // gagal kirim dicatat di log, tidak ditampilkan ke pengunjung
             }
@@ -321,12 +328,15 @@ class GuestReservationController extends Controller
 
     private function startsAt(Reservation $r): Carbon
     {
-        return Carbon::parse($r->reservation_date->toDateString() . ' ' . $r->start_time);
+        return Carbon::parse($r->reservation_date->toDateString() . ' ' . $r->start_time, config('reservation.timezone', 'Asia/Jakarta'));
     }
 
     private function canCancel(Reservation $r): bool
     {
         if (! in_array($r->reservation_status, self::CANCELLABLE, true)) {
+            return false;
+        }
+        if ($r->reservation_status === 'pending_payment' && $r->payment_due_at?->isPast()) {
             return false;
         }
         if ($r->cancellationRequests->contains('status', 'pending')) {
@@ -339,20 +349,74 @@ class GuestReservationController extends Controller
     // Menambahkan atribut tampilan (tidak disimpan ke database)
     private function decorate(Reservation $r): Reservation
     {
+        $tz = config('reservation.timezone', 'Asia/Jakarta');
         $start = $this->startsAt($r)->locale(app()->getLocale());
 
-        $codes = $r->tables->pluck('table_code')->implode(', ');
+        $isNoTableEvent = $r->relationLoaded('eventContent') && $r->eventContent && ! $r->eventContent->requires_table;
+        $isSeatBooking = $r->tables->contains(fn ($t) => (int) ($t->pivot->booked_seats ?? 0) > 0);
         $areas = $r->tables->map(fn ($t) => $t->area?->name)->filter()->unique()->implode(', ');
+
+        if ($r->tables->isNotEmpty()) {
+            $selection = Table::formatSelectionDetail($r->tables, $isSeatBooking);
+            $tablesLabel = $selection . ($areas !== '' ? ' • ' . $areas : '');
+        } elseif ($isNoTableEvent) {
+            $tablesLabel = __('history.no_table_event');
+        } else {
+            $tablesLabel = __('history.group_cashier_table');
+        }
+
+        $paymentStatus = $r->latestPayment?->payment_status ?? 'unpaid';
+        $isQrStatus = in_array($r->reservation_status, ['confirmed', 'partially_arrived', 'checked_in'], true);
+
+        if ($isQrStatus && $paymentStatus === 'paid' && ! $r->qrToken) {
+            $r->qrToken()->create([
+                'token' => Str::random(64),
+                'valid_from' => Carbon::parse($r->reservation_date->toDateString() . ' ' . $r->start_time, $tz),
+                'valid_until' => Carbon::parse($r->reservation_date->toDateString() . ' ' . $r->end_time, $tz),
+                'is_active' => true,
+            ]);
+            $r->load('qrToken');
+        }
+
+        $canDownloadQr = $isQrStatus
+            && $paymentStatus === 'paid'
+            && (bool) ($r->qrToken?->token && $r->qrToken?->is_active);
+
+        $qrDataUri = $canDownloadQr
+            ? app(ReservationQrCode::class)->dataUri($r->qrToken->token)
+            : null;
+
+        $qrDownloadUrl = $canDownloadQr
+            ? route('reservasi.qr-download', ['outlet' => $r->outlet->code, 'code' => $r->reservation_code])
+            : null;
+
+        $menuItemsTotal = $r->relationLoaded('items') ? (float) $r->items->sum('line_total') : 0.0;
+        $eventPackageTotal = max(0, round((float) $r->subtotal - $menuItemsTotal, 2));
+
+        $paymentStatusLabel = match ($paymentStatus) {
+            'paid' => __('history.pay_paid'),
+            'pending_verification' => __('history.pay_pending_verification'),
+            'rejected' => __('history.pay_rejected'),
+            default => __('history.pay_unpaid'),
+        };
+
+        $endStr = $r->end_time ? substr((string) $r->end_time, 0, 5) : '';
+        $timeRange = substr((string) $r->start_time, 0, 5) . ($endStr !== '' ? ' – ' . $endStr : '') . ' WIB';
 
         $r->setAttribute('when_label', $start->translatedFormat('l, j M Y') . ' • ' . $start->format('H.i') . ' WIB');
         $r->setAttribute('when_short', $start->translatedFormat('j M Y') . ' • ' . $start->format('H.i'));
-        $r->setAttribute('tables_label', $codes !== ''
-            ? __('history.table_word') . ' ' . $codes . ($areas !== '' ? ' • ' . $areas : '')
-            : '—');
+        $r->setAttribute('date_full_label', $start->translatedFormat('l, j F Y'));
+        $r->setAttribute('time_range_label', $timeRange);
+        $r->setAttribute('tables_label', $tablesLabel);
         $r->setAttribute('total_label', (float) $r->grand_total > 0
             ? 'Rp' . number_format((float) $r->grand_total, 0, ',', '.')
-            : '—');
+            : 'Rp0');
         $r->setAttribute('can_cancel', $this->canCancel($r));
+        $r->setAttribute('can_download_qr', $canDownloadQr);
+        $r->setAttribute('qr_data_uri', $qrDataUri);
+        $r->setAttribute('qr_download_url', $qrDownloadUrl);
+        $r->setAttribute('event_package_total', $eventPackageTotal);
+        $r->setAttribute('payment_status_label', $paymentStatusLabel);
 
         return $r;
     }

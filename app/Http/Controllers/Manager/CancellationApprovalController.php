@@ -25,25 +25,54 @@ class CancellationApprovalController extends Controller
             $allowedOutletIds = app(OutletAccess::class)->outletIds($request->user());
             abort_if($selectedOutletId > 0 && ! in_array($selectedOutletId, $allowedOutletIds, true), 404);
         }
-        $statusFilter = $request->query('status', 'pending');
+        $statusFilter = (string) $request->query('status', 'pending');
+        if (! in_array($statusFilter, ['pending', 'approved', 'rejected', 'all'], true)) {
+            $statusFilter = 'pending';
+        }
+        $searchQuery = trim((string) $request->query('q', ''));
 
-        $query = CancellationRequest::with([
+        $baseScope = CancellationRequest::query();
+        if ($allowedOutletIds !== null) {
+            $baseScope->whereHas('reservation', fn ($q) => $q->whereIn('outlets_id', $allowedOutletIds));
+        }
+        if ($selectedOutletId > 0) {
+            $baseScope->whereHas('reservation', fn ($q) => $q->where('outlets_id', $selectedOutletId));
+        }
+
+        $groupedCounts = (clone $baseScope)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $statusCounts = [
+            'pending' => (int) ($groupedCounts['pending'] ?? 0),
+            'approved' => (int) ($groupedCounts['approved'] ?? 0),
+            'rejected' => (int) ($groupedCounts['rejected'] ?? 0),
+        ];
+        $statusCounts['all'] = $statusCounts['pending'] + $statusCounts['approved'] + $statusCounts['rejected'];
+        $pendingCount = $statusCounts['pending'];
+
+        $query = (clone $baseScope)->with([
             'reservation.outlet',
             'reservation.tables.area',
             'reservation.latestPayment',
             'reviewedBy',
         ]);
-        if ($allowedOutletIds !== null) {
-            $query->whereHas('reservation', fn ($q) => $q->whereIn('outlets_id', $allowedOutletIds));
-        }
 
-        if ($selectedOutletId > 0) {
-            $query->whereHas('reservation', function ($q) use ($selectedOutletId) {
-                $q->where('outlets_id', $selectedOutletId);
-            });
-        }
         if (in_array($statusFilter, ['pending', 'approved', 'rejected'], true)) {
             $query->where('status', $statusFilter);
+        }
+
+        if ($searchQuery !== '') {
+            $like = '%' . $searchQuery . '%';
+            $query->where(function ($q) use ($like) {
+                $q->where('reason', 'like', $like)
+                    ->orWhereHas('reservation', function ($r) use ($like) {
+                        $r->where('customer_name', 'like', $like)
+                            ->orWhere('reservation_code', 'like', $like)
+                            ->orWhere('customer_phone', 'like', $like);
+                    });
+            });
         }
 
         $cancellations = $query->latest('created_at')->latest('cancellation_requests_id')->get();
@@ -53,23 +82,12 @@ class CancellationApprovalController extends Controller
         $selectedRequest = $cancellations->firstWhere('cancellation_requests_id', $selectedId)
             ?? $cancellations->first();
 
-        // Hitung badge total pending untuk notifikasi
-        $pendingCount = CancellationRequest::whereHas('reservation', function ($q) use ($selectedOutletId) {
-            if ($selectedOutletId) {
-                $q->where('outlets_id', $selectedOutletId);
-            }
-        })->where('status', 'pending')->count();
-        if ($allowedOutletIds !== null) {
-            $pendingCount = CancellationRequest::whereHas('reservation', fn ($q) => $q->whereIn('outlets_id', $allowedOutletIds))
-                ->where('status', 'pending')
-                ->when($selectedOutletId > 0, fn ($q) => $q->whereHas('reservation', fn ($r) => $r->where('outlets_id', $selectedOutletId)))
-                ->count();
-        }
-
         return view('manager.cancellations.index', compact(
             'outlets',
             'selectedOutletId',
             'statusFilter',
+            'searchQuery',
+            'statusCounts',
             'cancellations',
             'selectedRequest',
             'pendingCount'
@@ -92,6 +110,13 @@ class CancellationApprovalController extends Controller
 
             $reservation = $locked->reservation()->lockForUpdate()->firstOrFail();
             app(OutletAccess::class)->assertCanAccess($request->user(), (int) $reservation->outlets_id);
+
+            if (! in_array($reservation->reservation_status, ['pending_payment', 'confirmed'], true)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'decision_note' => 'Reservasi tidak dapat dibatalkan karena statusnya saat ini sudah "' . $reservation->reservation_status . '". Silakan tolak permintaan pembatalan ini.',
+                ]);
+            }
+
             $payment = $reservation->latestPayment()->lockForUpdate()->first();
 
             $oldValues = [
@@ -145,9 +170,17 @@ class CancellationApprovalController extends Controller
             ]);
         });
 
-        return redirect()->route('manager.cancellations.index', [
+        if ($request->routeIs('admin.*')) {
+            return redirect()->route('admin.reservations.show', [
+                'reservation' => $cancellationRequest->reservations_id,
+            ])->with('success', 'Permintaan pembatalan berhasil disetujui. Reservasi telah dibatalkan dan meja telah dilepas.');
+        }
+
+        return redirect()->route('manager.cancellations.index', array_filter([
+            'status' => 'approved',
             'selected' => $cancellationRequest->cancellation_requests_id,
-        ])->with('success', 'Permintaan pembatalan berhasil disetujui. Reservasi telah dibatalkan dan meja telah dilepas.');
+            'outlet' => $request->input('outlet') ?: null,
+        ]))->with('success', 'Permintaan pembatalan berhasil disetujui. Reservasi telah dibatalkan dan meja telah dilepas.');
     }
 
     public function reject(Request $request, CancellationRequest $cancellationRequest): RedirectResponse
@@ -194,8 +227,16 @@ class CancellationApprovalController extends Controller
             ]);
         });
 
-        return redirect()->route('manager.cancellations.index', [
+        if ($request->routeIs('admin.*')) {
+            return redirect()->route('admin.reservations.show', [
+                'reservation' => $cancellationRequest->reservations_id,
+            ])->with('success', 'Permintaan pembatalan telah ditolak. Reservasi tetap aktif.');
+        }
+
+        return redirect()->route('manager.cancellations.index', array_filter([
+            'status' => 'rejected',
             'selected' => $cancellationRequest->cancellation_requests_id,
-        ])->with('success', 'Permintaan pembatalan telah ditolak. Reservasi tetap aktif.');
+            'outlet' => $request->input('outlet') ?: null,
+        ]))->with('success', 'Permintaan pembatalan telah ditolak. Reservasi tetap aktif.');
     }
 }

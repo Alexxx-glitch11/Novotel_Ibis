@@ -105,7 +105,7 @@ class CashierCancellationTest extends TestCase
         // Memastikan kasir TIDAK memiliki tombol untuk menyetujui atau menolak
         $response->assertDontSee('Setujui pembatalan');
         $response->assertDontSee('Tolak permintaan');
-        $response->assertSee('Menunggu Keputusan Manager');
+        $response->assertSee('Menunggu keputusan Manager');
     }
 
     public function test_cashier_can_submit_new_cancellation_request(): void
@@ -150,5 +150,43 @@ class CashierCancellationTest extends TestCase
 
         // Status di database tetap pending
         $this->assertEquals('pending', $cr->fresh()->status);
+    }
+
+    public function test_manager_cancellations_workspace_renders_all_status_tabs_search_and_decision_flows(): void
+    {
+        $managerRole = Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web']);
+        $manager = User::factory()->create([
+            'outlets_id' => $this->outlet->outlets_id,
+            'is_active' => true,
+        ]);
+        $manager->assignRole($managerRole);
+        $manager->outlets()->sync([$this->outlet->outlets_id]);
+
+        $cr = CancellationRequest::create([
+            'reservations_id' => $this->reservation->reservations_id,
+            'requested_by' => 'cashier',
+            'reason' => 'Tamu berhalangan hadir mendadak.',
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+
+        foreach (['pending', 'approved', 'rejected', 'all'] as $status) {
+            $this->actingAs($manager, 'manager')
+                ->get(route('manager.cancellations.index', ['status' => $status, 'q' => $this->reservation->reservation_code]))
+                ->assertOk();
+        }
+
+        $this->actingAs($manager, 'manager')
+            ->post(route('manager.cancellations.approve', $cr), ['decision_note' => 'Disetujui sesuai konfirmasi.'])
+            ->assertRedirect(route('manager.cancellations.index', [
+                'status' => 'approved',
+                'selected' => $cr->cancellation_requests_id,
+            ]));
+
+        $this->actingAs($manager, 'manager')
+            ->get(route('manager.cancellations.index', ['status' => 'approved', 'selected' => $cr->cancellation_requests_id]))
+            ->assertOk()
+            ->assertSee('Pembatalan Disetujui')
+            ->assertSee('Disetujui sesuai konfirmasi.');
     }
 }

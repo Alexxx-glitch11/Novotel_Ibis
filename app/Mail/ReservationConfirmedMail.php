@@ -12,7 +12,7 @@ class ReservationConfirmedMail extends ReservationMail
 {
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "Reservasi terkonfirmasi & QR Code siap — {$this->reservation->reservation_code}");
+        return new Envelope(subject: "Konfirmasi Reservasi & Tiket QR — {$this->reservation->reservation_code}");
     }
 
     public function content(): Content
@@ -21,7 +21,7 @@ class ReservationConfirmedMail extends ReservationMail
 
         return new Content(view: 'emails.reservation.confirmed', with: array_merge($base, [
             'ctaUrl' => $base['signedUrl'],
-            'ctaLabel' => 'Buka tiket & unduh QR Code',
+            'ctaLabel' => 'Buka Tiket & Unduh QR Code',
         ]));
     }
 

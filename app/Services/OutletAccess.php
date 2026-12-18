@@ -78,15 +78,17 @@ class OutletAccess
     }
 
     /** @param Builder<AuditLog> $query @return Builder<AuditLog> */
-    public function scopeAudit(Builder $query, ?User $user): Builder
+    public function scopeAudit(Builder $query, ?User $user, ?int $filterOutletId = null): Builder
     {
-        if ($this->isGlobal($user)) {
+        if ($filterOutletId !== null) {
+            $outletIds = [$filterOutletId];
+        } elseif ($this->isGlobal($user)) {
             return $query;
-        }
-
-        $outletIds = $this->outletIds($user);
-        if (! $outletIds) {
-            return $query->whereRaw('1 = 0');
+        } else {
+            $outletIds = $this->outletIds($user);
+            if (! $outletIds) {
+                return $query->whereRaw('1 = 0');
+            }
         }
 
         return $query->where(function (Builder $visible) use ($outletIds): void {

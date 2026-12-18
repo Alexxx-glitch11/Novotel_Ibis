@@ -38,37 +38,41 @@
         $outletQuery = request('outlet');
         $outletParams = is_scalar($outletQuery) && ctype_digit((string) $outletQuery) ? ['outlet' => $outletQuery] : [];
         $navItems = [
-            [__('portal.nav_overview'), route('admin.dashboard', $outletParams), request()->routeIs('admin.dashboard'), 'dashboard', 'layout-dashboard'],
+            [__('portal.nav_overview'), route('admin.dashboard', $outletParams), request()->routeIs('admin.dashboard'), 'cancellations', 'layout-dashboard'],
             [__('portal.nav_reservations'), route('admin.reservations.index', $outletParams), request()->routeIs('admin.reservations.*'), 'reservations', 'calendar'],
+            [__('manager.nav_rates'), route('admin.tax-service.index', $outletParams), request()->routeIs('admin.tax-service.*'), null, 'percent'],
+            [__('manager.nav_reports'), route('admin.reports.index', $outletParams), request()->routeIs('admin.reports.*'), null, 'bar-chart'],
             [__('portal.nav_outlets_areas'), route('admin.outlets.index', $outletParams), request()->routeIs('admin.outlets.*', 'admin.areas.*'), null, 'building'],
             [__('portal.nav_tables'), route('admin.tables.index', $outletParams), request()->routeIs('admin.tables.*'), null, 'grid'],
             [__('portal.nav_menu'), route('admin.menu.index', $outletParams), request()->routeIs('admin.menu.*'), null, 'utensils'],
             [__('portal.nav_users'), route('admin.users.index', $outletParams), request()->routeIs('admin.users.*'), null, 'users'],
             [__('portal.nav_events'), route('admin.content.index', $outletParams), request()->routeIs('admin.content.*'), null, 'sparkles'],
             [__('portal.nav_settings'), route('admin.configuration.index', $outletParams), request()->routeIs('admin.configuration.*'), null, 'sliders'],
-            [__('portal.nav_audit'), route('admin.audit.index', $outletParams), request()->routeIs('admin.audit.*'), 'audit', 'file-text'],
+            [__('portal.nav_audit'), route('admin.audit.index', $outletParams), request()->routeIs('admin.audit.*'), null, 'file-text'],
         ];
         $liveActiveChannel = match (true) {
             request()->routeIs('admin.dashboard') => 'dashboard',
             request()->routeIs('admin.reservations.*') => 'reservations',
+            request()->routeIs('admin.reports.*') => 'reports',
             request()->routeIs('admin.audit.*') => 'audit',
             default => '',
         };
-        $liveAutoRefresh = request()->routeIs('admin.dashboard', 'admin.reservations.*', 'admin.audit.*');
+        $liveSeenChannels = request()->routeIs('admin.dashboard') ? ['cancellations'] : [];
+        $liveAutoRefresh = request()->routeIs('admin.dashboard', 'admin.reservations.*', 'admin.reports.*', 'admin.audit.*');
         $userName = auth()->user()?->name ?? 'Admin';
         $initials = mb_strtoupper(mb_substr($userName, 0, 2));
         $today = now('Asia/Jakarta')->locale(app()->getLocale())->translatedFormat('l, d F Y');
     @endphp
 
     {{-- Top bar (Mobile) --}}
-    <div class="backend-mobile-topbar flex items-center justify-between bg-white px-4 py-3 md:hidden">
-        <div class="flex items-center gap-3">
-            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:44px;width:auto;">
+    <div class="backend-mobile-topbar flex w-full max-w-full items-center justify-between gap-2 bg-white px-4 py-2.5 md:hidden">
+        <div class="flex shrink-0 items-center">
+            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:36px;width:auto;max-width:none;" class="block shrink-0 object-contain">
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex shrink-0 items-center gap-1.5">
             @include('partials.lang-switcher')
             @include('partials.backend-user-pill', ['portalRole' => 'admin'])
-            <button id="admin-sidebar-toggle" type="button" aria-label="{{ __('portal.menu_open') }}" class="grid size-10 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
+            <button id="admin-sidebar-toggle" type="button" aria-label="{{ __('portal.menu_open') }}" class="grid size-10 shrink-0 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
                 <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>
         </div>
@@ -102,7 +106,7 @@
             @include('partials.backend-sidebar-outlet')
         </aside>
 
-        <div class="min-w-0">
+        <div class="flex min-h-screen min-w-0 flex-col">
             <header class="backend-topbar hidden h-[70px] items-center justify-end gap-5 bg-white px-10 md:flex">
                 <time class="text-sm text-slate-500">{{ $today }}</time>
                 @include('partials.lang-switcher')
@@ -115,12 +119,13 @@
                 </form>
             </header>
 
-            <main class="admin-main">
+            <main class="admin-main flex-1">
                 @if (session('success'))<div class="admin-alert is-success" role="status">{{ session('success') }}</div>@endif
                 @if (session('error'))<div class="admin-alert is-error" role="alert">{{ session('error') }}</div>@endif
                 @if ($errors->any())<div class="admin-alert is-error" role="alert"><strong>{{ __('portal.check_input_again') }}</strong><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
                 @yield('content')
             </main>
+            @include('partials.site-footer')
         </div>
     </div>
 
@@ -156,6 +161,7 @@
         'liveRole' => 'admin',
         'liveEndpoint' => route('admin.live-status'),
         'liveActiveChannel' => $liveActiveChannel,
+        'liveSeenChannels' => $liveSeenChannels,
         'liveAutoRefresh' => $liveAutoRefresh,
     ])
     @stack('scripts')

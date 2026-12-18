@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -23,7 +24,7 @@ class PortalProfileController extends Controller
     {
         $portal = $this->resolvePortal($request);
         /** @var User $user */
-        $user = Auth::guard($portal)->user();
+        $user = $request->user() ?? Auth::guard($portal)->user();
         $user->loadMissing(['outlet', 'outlets', 'roles']);
 
         return view("{$portal}.profile", [
@@ -38,7 +39,11 @@ class PortalProfileController extends Controller
     {
         $portal = $this->resolvePortal($request);
         /** @var User $user */
-        $user = Auth::guard($portal)->user();
+        $user = $request->user() ?? Auth::guard($portal)->user();
+
+        if ($request->has('email')) {
+            $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+        }
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -62,18 +67,19 @@ class PortalProfileController extends Controller
             'avatar_path' => $user->avatar_path,
         ];
 
-        $avatarPath = $user->avatar_path;
-        if ($request->boolean('remove_avatar') && $avatarPath) {
-            Storage::disk('public')->delete($avatarPath);
+        $oldAvatarPath = $user->avatar_path;
+        $avatarPath = $oldAvatarPath;
+        $shouldDeleteOldAvatar = false;
+
+        if ($request->boolean('remove_avatar') && $oldAvatarPath) {
             $avatarPath = null;
+            $shouldDeleteOldAvatar = true;
         }
         if ($request->hasFile('avatar')) {
             $stored = $request->file('avatar')->store('avatars', 'public');
             if ($stored) {
-                if ($avatarPath) {
-                    Storage::disk('public')->delete($avatarPath);
-                }
                 $avatarPath = $stored;
+                $shouldDeleteOldAvatar = (bool) $oldAvatarPath;
             }
         }
 
@@ -85,6 +91,10 @@ class PortalProfileController extends Controller
                 : null,
             'avatar_path' => $avatarPath,
         ]);
+
+        if ($shouldDeleteOldAvatar && $oldAvatarPath && $oldAvatarPath !== $avatarPath) {
+            Storage::disk('public')->delete($oldAvatarPath);
+        }
 
         AuditLog::create([
             'users_id' => $user->users_id,
@@ -110,8 +120,9 @@ class PortalProfileController extends Controller
     public function updatePassword(Request $request): RedirectResponse
     {
         $portal = $this->resolvePortal($request);
+        $activeGuard = Auth::guard($portal)->check() ? $portal : 'admin';
         /** @var User $user */
-        $user = Auth::guard($portal)->user();
+        $user = $request->user() ?? Auth::guard($activeGuard)->user();
 
         $validated = $request->validate([
             'current_password' => ['required', 'string'],
@@ -128,15 +139,16 @@ class PortalProfileController extends Controller
             ]);
         }
 
-        $user->update([
+        $user->forceFill([
             'password' => $validated['password'],
-        ]);
+            'remember_token' => Str::random(60),
+        ])->save();
 
         // Segarkan autentikasi sesi aktif tanpa memutus token CSRF di tab lain.
         $csrfToken = $request->session()->token();
-        Auth::guard($portal)->login($user);
+        Auth::guard($activeGuard)->login($user);
         $request->session()->put('_token', $csrfToken);
-        $request->session()->put("last_activity_at.{$portal}", now()->timestamp);
+        $request->session()->put("last_activity_at.{$activeGuard}", now()->timestamp);
 
         AuditLog::create([
             'users_id' => $user->users_id,

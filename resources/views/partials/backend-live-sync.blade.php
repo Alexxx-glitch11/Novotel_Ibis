@@ -2,6 +2,12 @@
     $isEn = app()->getLocale() === 'en';
     $idleMinutes = app(\App\Services\ReservationSettings::class)->idleTimeoutMinutes();
     $loginIdleUrl = route('login', ['idle' => 1]);
+    $liveSeenList = array_values(array_unique(array_filter(
+        isset($liveSeenChannels) && is_array($liveSeenChannels)
+            ? array_merge([$liveActiveChannel ?? ''], $liveSeenChannels)
+            : [$liveActiveChannel ?? '']
+    )));
+    $justCompletedAction = session()->has('success') || session()->has('checkin_scan_success');
 @endphp
 
 <style>
@@ -65,11 +71,17 @@
     const endpoint = @json($liveEndpoint);
     const role = @json($liveRole);
     const activeChannel = @json($liveActiveChannel ?? '');
+    const seenChannels = new Set(@json($liveSeenList));
     const autoRefresh = @json((bool) ($liveAutoRefresh ?? false));
+    let syncAllOnFirstPoll = @json($justCompletedAction);
 
     if (!endpoint) return;
 
-    const storagePrefix = `dinea_seen_${role}_`;
+    const currentOutletParam = new URLSearchParams(window.location.search).get('outlet');
+    const outletKey = (currentOutletParam && currentOutletParam !== 'all' && /^\d+$/.test(currentOutletParam))
+        ? currentOutletParam
+        : 'all';
+    const storagePrefix = `dinea_seen_${role}_${outletKey}_`;
     const toast = document.getElementById('live-sync-toast');
 
     let baselineOverall = null;
@@ -110,22 +122,21 @@
         toastTimer = setTimeout(() => { toast.hidden = true; }, 3500);
     };
 
-    const renderNavIndicators = (channels) => {
+    const renderNavIndicators = (channels, forceSyncAll = false) => {
         if (!channels || typeof channels !== 'object') return;
 
         Object.entries(channels).forEach(([ch, info]) => {
             const sig = String(info?.signature ?? '');
 
-            if (getSeen(ch) === null || ch === activeChannel) {
+            if (getSeen(ch) === null || seenChannels.has(ch) || (forceSyncAll && ch === activeChannel)) {
                 setSeen(ch, sig);
             }
 
-            const dotEl = document.querySelector(`[data-live-dot="${ch}"]`);
-            const hasUnseenUpdate = sig !== '' && getSeen(ch) !== sig && ch !== activeChannel;
+            const hasUnseenUpdate = sig !== '' && getSeen(ch) !== sig && !seenChannels.has(ch);
 
-            if (dotEl) {
+            document.querySelectorAll(`[data-live-dot="${ch}"]`).forEach((dotEl) => {
                 dotEl.hidden = !hasUnseenUpdate;
-            }
+            });
         });
     };
 
@@ -147,11 +158,12 @@
         if (document.querySelector('#ar-camera:not([hidden]), #mr-camera:not([hidden])')) return false;
         if (document.querySelector('#menu-form:not([hidden]), #category-form:not([hidden])')) return false;
 
-        // Protect unsaved user input in POST forms
+        // Protect unsaved user input or active selections in POST forms
         const dirtyInput = Array.from(
-            main.querySelectorAll('form[method="post" i] textarea, form[method="post" i] input[name="notes"]')
+            main.querySelectorAll('form[method="post" i] textarea, form[method="post" i] input[name="notes"], form[method="post" i] input[type="password"], form[method="post" i] input[type="file"]')
         ).some(el => String(el.value || '').trim() !== '');
         if (dirtyInput) return false;
+        if (main.querySelector('form[method="post" i] input[type="checkbox"]:checked')) return false;
 
         return true;
     };
@@ -235,7 +247,11 @@
             const activeAfter = latestChannels[activeChannel];
             const activeChannelChanged = Boolean(activeChannel && activeBefore && activeAfter
                 && String(activeBefore.signature ?? '') !== String(activeAfter.signature ?? ''));
-            renderNavIndicators(latestChannels);
+            const isFirstPoll = baselineOverall === null;
+            renderNavIndicators(latestChannels, isFirstPoll && syncAllOnFirstPoll);
+            if (isFirstPoll) {
+                syncAllOnFirstPoll = false;
+            }
 
             if (activeChannelChanged) {
                 showToast(document.documentElement.lang === 'en'
@@ -244,16 +260,19 @@
             }
 
             const nextOverall = String(data.overall_signature || '');
-            if (baselineOverall === null) {
+            if (isFirstPoll) {
                 baselineOverall = nextOverall;
                 return;
             }
 
-            if ((nextOverall !== '' && nextOverall !== baselineOverall) || pendingSwap) {
+            if (nextOverall !== '') {
                 baselineOverall = nextOverall;
+            }
+
+            if (activeChannelChanged || pendingSwap) {
                 if (autoRefresh) {
                     await swapMainDom(latestChannels);
-                } else if (nextOverall !== '') {
+                } else {
                     pendingSwap = false;
                 }
             }

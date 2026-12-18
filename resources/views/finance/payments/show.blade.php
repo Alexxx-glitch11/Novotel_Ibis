@@ -25,7 +25,7 @@
         @if ($queue->isNotEmpty())
             <aside class="rounded-2xl border border-[#e0e5f0] bg-white p-4 lg:col-span-2">
                 <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#e0e5f0]">
-                    <h2 class="text-xs font-semibold uppercase tracking-wide text-[#6e7a8f]">Antrean ({{ $queue->count() }})</h2>
+                    <h2 class="text-xs font-semibold uppercase tracking-wide text-[#6e7a8f]">Antrean ({{ method_exists($queue, 'total') ? $queue->total() : $queue->count() }})</h2>
                 </div>
                 <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     @foreach ($queue as $item)
@@ -33,7 +33,7 @@
                             $active = $payment && $payment->payments_id === $item->payments_id;
                             $dotColor = $item->payment_status === 'rejected' ? 'bg-[#ab3333]' : 'bg-[#d97706]';
                         @endphp
-                        <a href="{{ route('finance.payments.show', array_merge(['payment' => $item->payments_id], request()->only('outlet'))) }}"
+                        <a href="{{ route('finance.payments.show', array_merge(['payment' => $item->payments_id], request()->only('outlet', 'page'))) }}"
                            class="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition
                                   {{ $active ? 'bg-[#21265d] text-white' : 'bg-[#f6f8fc] text-[#212b3b] hover:bg-[#e8edff]' }}">
                             <span class="size-2 shrink-0 rounded-full {{ $active ? 'bg-white' : $dotColor }}"></span>
@@ -44,6 +44,11 @@
                         </a>
                     @endforeach
                 </div>
+                @if (method_exists($queue, 'hasPages') && $queue->hasPages())
+                    <div class="mt-3 border-t border-[#e0e5f0] pt-3">
+                        {{ $queue->links() }}
+                    </div>
+                @endif
             </aside>
         @endif
 
@@ -84,7 +89,7 @@
                     </div>
                     <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 py-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Bukti diunggah</dt>
-                        <dd class="min-w-0 break-words font-semibold text-[#212b3b]">{{ $payment->proof_uploaded_at?->locale(app()->getLocale())->translatedFormat('d M Y • H.i') ?? '—' }} WIB</dd>
+                        <dd class="min-w-0 break-words font-semibold text-[#212b3b]">{{ $payment->proof_uploaded_at?->copy()->timezone(config('reservation.timezone', 'Asia/Jakarta'))->locale(app()->getLocale())->translatedFormat('d M Y • H.i') ?? '—' }} WIB</dd>
                     </div>
                     <div class="grid grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[135px_minmax(0,1fr)] items-baseline gap-3 pt-3.5">
                         <dt class="text-xs text-[#6e7a8f]">Catatan pelanggan</dt>

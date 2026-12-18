@@ -71,13 +71,24 @@ class AuditLogController extends Controller
 
     private function validatedFilters(Request $request): array
     {
-        return $request->validate([
+        $validated = $request->validate([
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', Rule::when($request->filled('from'), ['after_or_equal:from'])],
             'role' => ['nullable', 'string', 'max:50'],
             'action' => ['nullable', 'string', 'max:50'],
             'q' => ['nullable', 'string', 'max:100'],
         ]);
+
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $activePeriod = $periodService->optionalPeriod($request);
+        if ($activePeriod !== '' && empty($validated['from']) && empty($validated['to'])) {
+            $pr = $periodService->dateRangeForPeriod($activePeriod);
+            $validated['from'] = $pr['from'];
+            $validated['to'] = $pr['to'];
+        }
+        $validated['period'] = $activePeriod;
+
+        return $validated;
     }
 
     private function filteredQuery(array $filters): Builder

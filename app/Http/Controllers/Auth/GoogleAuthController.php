@@ -51,6 +51,12 @@ class GoogleAuthController extends Controller
         }
 
         if ($expectedState === '' || ! hash_equals($expectedState, $receivedState) || ! $request->filled('code')) {
+            // Chrome HP saat beralih mode Desktop ↔ Mobile sering memuat ulang URL callback OAuth terakhir
+            // padahal pengguna sudah berhasil login di sesi yang sama. Langsung arahkan ke portal aktifnya.
+            if ($portalRoute = $this->activePortalRoute($request)) {
+                return redirect()->route($portalRoute);
+            }
+
             return redirect()
                 ->route('login')
                 ->withErrors(['email' => 'Sesi login Google tidak valid atau kedaluwarsa. Silakan coba lagi.']);
@@ -104,11 +110,39 @@ class GoogleAuthController extends Controller
         }
 
         $csrfToken = $request->session()->token();
-        Auth::guard($portal['guard'])->login($user, true);
+        Auth::guard($portal['guard'])->login($user, false);
         $request->session()->put('_token', $csrfToken);
         $request->session()->put("last_activity_at.{$portal['guard']}", now()->timestamp);
+        $request->session()->put('google_oauth_last_guard', $portal['guard']);
 
         return redirect()->route($portal['route']);
+    }
+
+    private function activePortalRoute(Request $request): ?string
+    {
+        $lastGuard = (string) $request->session()->get('google_oauth_last_guard', '');
+        $guards = array_values(array_unique(array_filter([
+            $lastGuard,
+            'admin',
+            'manager',
+            'finance',
+            'cashier',
+        ])));
+
+        foreach ($guards as $guard) {
+            if (! Auth::guard($guard)->check()) {
+                continue;
+            }
+            $user = Auth::guard($guard)->user();
+            if ($user instanceof User && $user->is_active) {
+                $portal = LoginController::portalFor($user);
+                if ($portal) {
+                    return $portal['route'];
+                }
+            }
+        }
+
+        return null;
     }
 
     private function resolveRedirectUri(Request $request): string

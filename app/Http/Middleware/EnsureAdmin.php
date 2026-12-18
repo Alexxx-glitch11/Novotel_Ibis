@@ -18,7 +18,13 @@ class EnsureAdmin
 
         Auth::shouldUse('admin');
         $user = $guard->user();
-        abort_unless($user && $user->is_active && $user->hasRole('admin'), 403);
+        if (! $user || ! $user->is_active) {
+            $guard->logout();
+            $request->session()->forget('last_activity_at.admin');
+
+            return redirect()->guest(route('login'))->withErrors(['email' => 'Akun Anda sedang dinonaktifkan.']);
+        }
+        abort_unless($user->hasRole('admin'), 403);
 
         $routeName = (string) $request->route()?->getName();
         if (str_starts_with($routeName, 'admin.profile.')) {
@@ -27,7 +33,12 @@ class EnsureAdmin
         $permission = match (true) {
             $routeName === 'admin.dashboard' => 'admin.dashboard.view',
             $routeName === 'admin.live-status' => 'admin.dashboard.view',
+            str_starts_with($routeName, 'admin.reports.') => 'admin.dashboard.view',
             in_array($routeName, ['admin.reservations.index', 'admin.reservations.show', 'admin.reservations.export'], true) => 'admin.reservations.view',
+            str_starts_with($routeName, 'admin.cancellations.') => 'admin.reservations.manage',
+            $routeName === 'admin.tax-service.index' => 'admin.configuration.view',
+            str_starts_with($routeName, 'admin.tax-service.') => 'admin.configuration.propose',
+            $routeName === 'admin.areas.smoking' => ['admin.tables.manage', 'admin.outlets.manage'],
             $routeName === 'admin.outlets.index' => 'admin.outlets.view',
             str_starts_with($routeName, 'admin.outlets.') || str_starts_with($routeName, 'admin.areas.') => 'admin.outlets.manage',
             $routeName === 'admin.tables.index' => 'admin.tables.view',
@@ -44,7 +55,10 @@ class EnsureAdmin
             default => null,
         };
 
-        abort_unless($permission && $request->user()->can($permission), 403);
+        $allowed = is_array($permission)
+            ? collect($permission)->contains(fn (string $p): bool => $request->user()->can($p))
+            : ($permission !== null && $request->user()->can($permission));
+        abort_unless($allowed, 403);
 
         return $next($request);
     }

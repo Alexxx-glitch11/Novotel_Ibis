@@ -193,7 +193,8 @@
         .cashier-qr-modal-actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
         .qr-camera-box { margin-top: 14px; border-radius: 14px; overflow: hidden; background: #0f172a; border: 1px solid #1e293b; color: #fff; }
         .qr-camera-stage { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 320px; background: #020617; overflow: hidden; display: grid; place-items: center; }
-        .qr-camera-stage video { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .qr-camera-stage video { width: 100%; height: 100%; object-fit: cover; display: block; transform: none; }
+        .qr-camera-stage video.is-flipped { transform: scaleX(-1); }
         .qr-frame-guide {
             position: absolute; width: min(55vw, 200px); height: min(55vw, 200px);
             border: 2px solid rgba(255, 255, 255, .55); border-radius: 14px;
@@ -326,31 +327,33 @@
         $outletQuery = request('outlet');
         $outletParams = is_scalar($outletQuery) && ctype_digit((string) $outletQuery) ? ['outlet' => $outletQuery] : [];
         $nav = [
-            [__('portal.nav_overview'), route('cashier.dashboard', $outletParams), request()->routeIs('cashier.dashboard'), 'dashboard', null, 'layout-dashboard'],
+            [__('portal.nav_overview'), route('cashier.dashboard', $outletParams), request()->routeIs('cashier.dashboard'), null, null, 'layout-dashboard'],
             [__('portal.nav_reservations'), route('cashier.reservations.index', $outletParams), request()->routeIs('cashier.reservations.*'), 'reservations', null, 'calendar'],
             [__('portal.nav_reservation_history'), route('cashier.history.index', $outletParams), request()->routeIs('cashier.history.*', 'cashier.qr.*'), 'checkins', null, 'history'],
             [__('portal.nav_cancellation_requests'), route('cashier.cancellations.index', $outletParams), request()->routeIs('cashier.cancellations.*'), 'cancellations', 'cancellations', 'x-circle'],
         ];
         $liveActiveChannel = match (true) {
+            request()->routeIs('cashier.profile.*') => 'profile',
             request()->routeIs('cashier.reservations.*') => 'reservations',
             request()->routeIs('cashier.history.*', 'cashier.qr.*') => 'checkins',
             request()->routeIs('cashier.cancellations.*') => 'cancellations',
             default => 'dashboard',
         };
-        $liveAutoRefresh = ! request()->routeIs('cashier.cancellations.*');
+        $liveAutoRefresh = ! request()->routeIs('cashier.cancellations.*', 'cashier.profile.*');
         $userName = auth()->user()?->name ?? 'Kasir';
         $initials = mb_strtoupper(mb_substr($userName, 0, 2));
         $today = now('Asia/Jakarta')->locale(app()->getLocale())->translatedFormat('l, d F Y');
     @endphp
 
     {{-- Top bar (Mobile) --}}
-    <div class="backend-mobile-topbar flex items-center justify-between bg-white px-4 py-3 md:hidden">
-        <div class="flex items-center gap-3">
-            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:44px;width:auto;">
+    <div class="backend-mobile-topbar flex w-full max-w-full items-center justify-between gap-2 bg-white px-4 py-2.5 md:hidden">
+        <div class="flex shrink-0 items-center">
+            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:36px;width:auto;max-width:none;" class="block shrink-0 object-contain">
         </div>
-        <div class="flex items-center gap-1">
+        <div class="flex shrink-0 items-center gap-1.5">
             @include('partials.lang-switcher')
-            <button id="cashier-sidebar-toggle" type="button" aria-label="{{ __('portal.menu_open') }}" class="grid size-10 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
+            @include('partials.backend-user-pill', ['portalRole' => 'cashier'])
+            <button id="cashier-sidebar-toggle" type="button" aria-label="{{ __('portal.menu_open') }}" class="grid size-10 shrink-0 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
                 <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>
         </div>
@@ -367,14 +370,16 @@
 
             <nav class="mt-2 flex flex-col gap-1" aria-label="{{ __('portal.nav_cashier') }}">
                 @foreach ($nav as [$label, $href, $active, $liveChannel, $livePending, $iconName])
-                    <a href="{{ $href }}" data-live-nav="{{ $liveChannel }}"
+                    <a href="{{ $href }}" @if($liveChannel) data-live-nav="{{ $liveChannel }}" @endif
                        class="group flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] transition-colors
                               {{ $active ? 'bg-[#eef2ff] font-semibold text-[#1e1b4b]' : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900' }}">
                         <span class="shrink-0 transition-colors {{ $active ? 'text-[#21265d]' : 'text-slate-400 group-hover:text-slate-600' }}">
                             @include('partials.backend-icon', ['name' => $iconName, 'class' => 'size-[16px]'])
                         </span>
                         <span class="leading-tight">{{ $label }}</span>
-                        <span class="live-nav-dot" data-live-dot="{{ $liveChannel }}" hidden title="{{ __('portal.new_data') }}"></span>
+                        @if ($liveChannel)
+                            <span class="live-nav-dot" data-live-dot="{{ $liveChannel }}" hidden title="{{ __('portal.new_data') }}"></span>
+                        @endif
                     </a>
                 @endforeach
             </nav>
@@ -382,7 +387,7 @@
             @include('partials.backend-sidebar-outlet')
         </aside>
 
-        <div class="cashier-app-main-col min-w-0">
+        <div class="cashier-app-main-col flex min-h-screen min-w-0 flex-col">
             <header class="backend-topbar hidden h-[70px] items-center justify-end gap-5 bg-white px-10 md:flex">
                 <time class="text-sm text-slate-500">{{ $today }}</time>
                 @include('partials.lang-switcher')
@@ -395,7 +400,7 @@
                 </form>
             </header>
 
-            <main class="w-full px-4 py-6 md:px-10 md:py-8">
+            <main class="w-full flex-1 px-4 py-6 md:px-10 md:py-8">
                 @if (!auth()->user()->hasRole('admin') && !app(\App\Services\OutletAccess::class)->outletIds(auth()->user()))
                     <div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
                         Akun berhasil masuk, tetapi belum ditetapkan ke outlet. Minta Admin memilih outlet pada menu Pengguna.
@@ -414,6 +419,7 @@
 
                 @yield('content')
             </main>
+            @include('partials.site-footer')
         </div>
     </div>
 
@@ -685,6 +691,13 @@
                                 </a>
                             </div>
                         `;
+                    } else if (data.status === 'completed') {
+                        body.innerHTML = `
+                            ${progressHtml}
+                            <div class="mt-3">
+                                <span class="cashier-pill is-green">${isEn ? 'Visit completed' : 'Kunjungan selesai'} (${arrived}/${guestCount})</span>
+                            </div>
+                        `;
                     } else if (data.status === 'checked_in' || (guestCount > 0 && arrived >= guestCount)) {
                         body.innerHTML = `
                             ${progressHtml}
@@ -699,13 +712,6 @@
                                         ${isEn ? 'Mark visit completed ✓' : 'Tandai kunjungan selesai ✓'}
                                     </button>
                                 </form>
-                            </div>
-                        `;
-                    } else if (data.status === 'completed') {
-                        body.innerHTML = `
-                            ${progressHtml}
-                            <div class="mt-3">
-                                <span class="cashier-pill is-green">${isEn ? 'Visit completed' : 'Kunjungan selesai'} (${arrived}/${guestCount})</span>
                             </div>
                         `;
                     } else {
@@ -828,21 +834,36 @@
             };
 
             const decodeCanvas = async (sourceCanvas) => {
-                if (barcodeDetector) {
-                    try {
-                        const codes = await barcodeDetector.detect(sourceCanvas);
-                        if (codes.length && codes[0].rawValue) return codes[0].rawValue;
-                    } catch { /* fallback jsQR */ }
-                }
-                if (typeof window.jsQR === 'function') {
-                    const c = sourceCanvas.getContext('2d', { willReadFrequently: true });
-                    const imgData = c.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
-                    const result = window.jsQR(imgData.data, sourceCanvas.width, sourceCanvas.height, {
-                        inversionAttempts: 'attemptBoth',
-                    });
-                    if (result && result.data) return result.data;
-                }
-                return null;
+                const tryDecode = async (targetCanvas) => {
+                    if (barcodeDetector) {
+                        try {
+                            const codes = await barcodeDetector.detect(targetCanvas);
+                            if (codes.length && codes[0].rawValue) return codes[0].rawValue;
+                        } catch { /* fallback jsQR */ }
+                    }
+                    if (typeof window.jsQR === 'function') {
+                        const c = targetCanvas.getContext('2d', { willReadFrequently: true });
+                        const imgData = c.getImageData(0, 0, targetCanvas.width, targetCanvas.height);
+                        const result = window.jsQR(imgData.data, targetCanvas.width, targetCanvas.height, {
+                            inversionAttempts: 'attemptBoth',
+                        });
+                        if (result && result.data) return result.data;
+                    }
+                    return null;
+                };
+
+                const direct = await tryDecode(sourceCanvas);
+                if (direct) return direct;
+
+                // Fallback jika driver webcam laptop mengirim frame terbalik horizontal
+                const flipped = document.createElement('canvas');
+                flipped.width = sourceCanvas.width;
+                flipped.height = sourceCanvas.height;
+                const fctx = flipped.getContext('2d', { willReadFrequently: true });
+                fctx.translate(flipped.width, 0);
+                fctx.scale(-1, 1);
+                fctx.drawImage(sourceCanvas, 0, 0);
+                return await tryDecode(flipped);
             };
 
             const scanVideoLoop = async (ts) => {
@@ -878,6 +899,10 @@
                         audio: false,
                     });
                     video.srcObject = mediaStream;
+                    const activeTrack = mediaStream.getVideoTracks()[0];
+                    const trackSettings = activeTrack?.getSettings ? activeTrack.getSettings() : {};
+                    const isRearCamera = trackSettings.facingMode === 'environment';
+                    video.classList.toggle('is-flipped', !isRearCamera);
                     await video.play();
                     if (statusText) statusText.textContent = 'Arahkan kamera ke QR reservasi tamu...';
                     rafId = requestAnimationFrame(scanVideoLoop);
@@ -920,6 +945,9 @@
 
             startBtn?.addEventListener('click', startCamera);
             stopBtn?.addEventListener('click', stopCamera);
+            document.getElementById('qr-modal-flip-cam')?.addEventListener('click', () => {
+                video?.classList.toggle('is-flipped');
+            });
             switchBtn?.addEventListener('click', () => {
                 facingMode = facingMode === 'environment' ? 'user' : 'environment';
                 startCamera();

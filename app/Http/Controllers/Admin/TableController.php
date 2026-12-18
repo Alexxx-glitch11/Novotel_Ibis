@@ -55,7 +55,7 @@ class TableController extends Controller
             'outlets_id'         => ['required', 'integer', 'exists:outlets,outlets_id'],
             'visibility'         => ['nullable', Rule::in([Table::VISIBILITY_PUBLIC, Table::VISIBILITY_EVENT_ONLY, Table::VISIBILITY_BOTH])],
             'booking_unit'       => ['nullable', Rule::in([Table::UNIT_TABLE, Table::UNIT_SEAT])],
-            'outlet_contents_id' => ['nullable', 'integer', Rule::exists('outlet_contents', 'outlet_contents_id')->where('outlets_id', $outletId)->where('content_type', 'event')],
+            'outlet_contents_id' => ['nullable', 'integer', Rule::exists('outlet_contents', 'outlet_contents_id')->where('outlets_id', $outletId)->where('content_type', 'event')->whereNull('deleted_at')],
             'areas_id'           => ['nullable', 'integer', Rule::exists('areas', 'areas_id')->where('outlets_id', $outletId)],
             'table_code'         => ['required', 'string', 'max:255'],
             'capacity'           => ['required', 'integer', 'min:1', 'max:100'],
@@ -130,7 +130,11 @@ class TableController extends Controller
                 $audit->record($request, 'admin_table_created', 'table', $last->tables_id, null, $this->snapshot($last));
             }
             if ($eventId) {
-                OutletContent::where('outlet_contents_id', $eventId)->update(['uses_custom_layout' => true]);
+                $ev = OutletContent::find($eventId);
+                if ($ev) {
+                    $ev->update(['uses_custom_layout' => true]);
+                    $ev->syncSeatBookingMode();
+                }
             }
 
             return $last;
@@ -156,16 +160,26 @@ class TableController extends Controller
     {
         $data = $this->validated($request, $table);
         $old = $this->snapshot($table);
-        $structural = ['outlets_id', 'areas_id', 'table_code', 'capacity', 'min_capacity'];
-        $hasHistory = $table->reservations()->exists() || $table->reservationHolds()->exists();
-        if ($hasHistory && collect($structural)->contains(fn ($key) => (string) $table->{$key} !== (string) $data[$key])) {
-            return back()->withInput()->with('error', 'Meja memiliki riwayat reservasi atau hold; kode, area, outlet, dan kapasitasnya tidak dapat diubah. Status aktif dan peruntukannya tetap dapat dikelola.');
+        $structural = ['outlets_id', 'areas_id', 'table_code', 'capacity', 'min_capacity', 'visibility', 'booking_unit', 'outlet_contents_id'];
+        if ($table->hasActiveBookings() && collect($structural)->contains(fn ($key) => (string) $table->{$key} !== (string) $data[$key])) {
+            return back()->withInput()->with('error', 'Meja/kursi sedang terpakai pada reservasi atau hold aktif; kode, area, outlet, visibilitas, tipe unit, event, dan kapasitasnya tidak dapat diubah sebelum reservasi selesai.');
+        }
+        if ($table->hasActiveHolds() && ! $data['is_active'] && $table->is_active) {
+            return back()->withInput()->with('error', 'Meja/kursi sedang dalam proses hold pemesanan aktif sehingga tidak dapat dinonaktifkan saat ini.');
         }
 
-        DB::transaction(function () use ($table, $data, $request, $audit, $old): void {
+        $oldEventId = $table->outlet_contents_id;
+        DB::transaction(function () use ($table, $data, $request, $audit, $old, $oldEventId): void {
             $table->update($data);
             if (! empty($data['outlet_contents_id'])) {
-                OutletContent::where('outlet_contents_id', $data['outlet_contents_id'])->update(['uses_custom_layout' => true]);
+                $ev = OutletContent::find($data['outlet_contents_id']);
+                if ($ev) {
+                    $ev->update(['uses_custom_layout' => true]);
+                    $ev->syncSeatBookingMode();
+                }
+            }
+            if ($oldEventId && (int) $oldEventId !== (int) ($data['outlet_contents_id'] ?? 0)) {
+                OutletContent::find($oldEventId)?->syncSeatBookingMode();
             }
             $audit->record($request, 'admin_table_updated', 'table', $table->tables_id, $old, $this->snapshot($table->fresh()));
         });
@@ -184,23 +198,98 @@ class TableController extends Controller
 
     public function destroy(Request $request, Table $table, AdminAuditLogger $audit): RedirectResponse
     {
-        if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
-            return back()->with('error', 'Meja ' . $table->table_code . ' memiliki riwayat reservasi atau hold sehingga tidak dapat dihapus. Nonaktifkan saja.');
+        if ($table->hasActiveBookings()) {
+            return back()->with('error', 'Meja/kursi ' . $table->table_code . ' sedang digunakan pada reservasi atau hold aktif sehingga tidak dapat dihapus. Nonaktifkan saja atau tunggu hingga reservasi selesai.');
         }
 
         $outletId = $table->outlets_id;
         $areaId = $table->areas_id;
+        $eventId = $table->outlet_contents_id;
         $old = $this->snapshot($table);
+        $hasHistory = $table->reservations()->exists() || $table->reservationHolds()->exists();
 
-        DB::transaction(function () use ($table, $request, $audit, $old): void {
+        DB::transaction(function () use ($table, $request, $audit, $old, $hasHistory, $eventId): void {
             $id = (int) $table->tables_id;
-            $table->delete();
+            if ($hasHistory) {
+                $table->update(['is_active' => false]);
+                $table->delete();
+            } else {
+                $table->forceDelete();
+            }
+            if ($eventId) {
+                OutletContent::find($eventId)?->syncSeatBookingMode();
+            }
             $audit->record($request, 'admin_table_deleted', 'table', $id, $old, null);
         });
 
+        $params = ['outlet' => $outletId];
+        if ($request->filled('return_event')) {
+            $params['event'] = (int) $request->input('return_event');
+        } elseif ($areaId) {
+            $params['area'] = $areaId;
+        } elseif ($eventId) {
+            $params['event'] = $eventId;
+        }
+
         return redirect()
-            ->route('admin.tables.index', ['outlet' => $outletId, 'area' => $areaId])
-            ->with('success', 'Meja berhasil dihapus.');
+            ->route('admin.tables.index', $params)
+            ->with('success', 'Meja/kursi berhasil dihapus.');
+    }
+
+    public function bulkDestroy(Request $request, AdminAuditLogger $audit): RedirectResponse
+    {
+        $data = $request->validate([
+            'table_ids' => ['required', 'array', 'min:1'],
+            'table_ids.*' => ['required', 'integer'],
+        ], [
+            'table_ids.required' => 'Pilih minimal satu meja/kursi untuk dihapus.',
+        ]);
+
+        $tables = Table::whereIn('tables_id', $data['table_ids'])->get();
+        if ($tables->isEmpty()) {
+            return back()->with('error', 'Meja/kursi yang dipilih tidak ditemukan.');
+        }
+
+        $deleted = 0;
+        $skippedCodes = [];
+
+        $affectedEventIds = [];
+        DB::transaction(function () use ($tables, $request, $audit, &$deleted, &$skippedCodes, &$affectedEventIds): void {
+            foreach ($tables as $table) {
+                if ($table->hasActiveBookings()) {
+                    $skippedCodes[] = $table->table_code;
+                    continue;
+                }
+
+                $id = (int) $table->tables_id;
+                if ($table->outlet_contents_id) {
+                    $affectedEventIds[] = (int) $table->outlet_contents_id;
+                }
+                $old = $this->snapshot($table);
+                if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
+                    $table->update(['is_active' => false]);
+                    $table->delete();
+                } else {
+                    $table->forceDelete();
+                }
+                $audit->record($request, 'admin_table_deleted', 'table', $id, $old, null);
+                $deleted++;
+            }
+            foreach (array_unique($affectedEventIds) as $evId) {
+                OutletContent::find($evId)?->syncSeatBookingMode();
+            }
+        });
+
+        if ($deleted === 0) {
+            return back()->with('error', 'Tidak ada meja/kursi yang dapat dihapus karena semuanya sedang terpakai reservasi/hold aktif (' . implode(', ', array_slice($skippedCodes, 0, 10)) . ').');
+        }
+
+        $msg = "{$deleted} meja/kursi berhasil dihapus.";
+        if ($skippedCodes !== []) {
+            $msg .= ' ' . count($skippedCodes) . ' dilewati karena ada reservasi/hold aktif (' . implode(', ', array_slice($skippedCodes, 0, 8)) . ').';
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function storeFloorPlan(Request $request, Area $area, AdminAuditLogger $audit): RedirectResponse
@@ -272,9 +361,9 @@ class TableController extends Controller
             'outlets_id'         => ['required', 'integer', 'exists:outlets,outlets_id'],
             'visibility'         => ['nullable', Rule::in([Table::VISIBILITY_PUBLIC, Table::VISIBILITY_EVENT_ONLY, Table::VISIBILITY_BOTH])],
             'booking_unit'       => ['nullable', Rule::in([Table::UNIT_TABLE, Table::UNIT_SEAT])],
-            'outlet_contents_id' => ['nullable', 'integer', Rule::exists('outlet_contents', 'outlet_contents_id')->where('outlets_id', $outletId)->where('content_type', 'event')],
+            'outlet_contents_id' => ['nullable', 'integer', Rule::exists('outlet_contents', 'outlet_contents_id')->where('outlets_id', $outletId)->where('content_type', 'event')->whereNull('deleted_at')],
             'areas_id'           => ['nullable', 'integer', Rule::exists('areas', 'areas_id')->where('outlets_id', $outletId)],
-            'table_code'         => ['required', 'string', 'max:20'],
+            'table_code'         => ['required', 'string', 'max:32'],
             'capacity'           => ['required', 'integer', 'min:1', 'max:100'],
             'min_capacity'       => ['required', 'integer', 'min:1', 'lte:capacity'],
             'position_x'         => ['nullable', 'numeric', 'between:0,100'],
@@ -317,29 +406,36 @@ class TableController extends Controller
         return $data;
     }
 
-    public function storeEventFloorPlan(Request $request, OutletContent $outletContent): RedirectResponse
+    public function storeEventFloorPlan(Request $request, OutletContent $outletContent, AdminAuditLogger $audit): RedirectResponse
     {
         abort_unless($outletContent->content_type === 'event', 404);
         $request->validate(['floor_plan' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120']]);
 
-        if ($outletContent->custom_floor_plan_path && Storage::disk('public')->exists($outletContent->custom_floor_plan_path)) {
-            Storage::disk('public')->delete($outletContent->custom_floor_plan_path);
-        }
-
+        $oldPath = $outletContent->custom_floor_plan_path;
         $path = $request->file('floor_plan')->store('event-floorplans', 'public');
-        $outletContent->update(['uses_custom_layout' => true, 'custom_floor_plan_path' => $path]);
+        DB::transaction(function () use ($outletContent, $path, $oldPath, $request, $audit): void {
+            $outletContent->update(['uses_custom_layout' => true, 'custom_floor_plan_path' => $path]);
+            $audit->record($request, 'admin_event_floorplan_updated', 'outlet_content', (int) $outletContent->outlet_contents_id, ['custom_floor_plan_path' => $oldPath], ['custom_floor_plan_path' => $path]);
+        });
+        if ($oldPath && $oldPath !== $path && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
 
         return redirect()
             ->route('admin.tables.index', ['outlet' => $outletContent->outlets_id, 'event' => $outletContent->outlet_contents_id])
             ->with('success', 'Denah event berhasil diunggah.');
     }
 
-    public function destroyEventFloorPlan(OutletContent $outletContent): RedirectResponse
+    public function destroyEventFloorPlan(Request $request, OutletContent $outletContent, AdminAuditLogger $audit): RedirectResponse
     {
-        if ($outletContent->custom_floor_plan_path && Storage::disk('public')->exists($outletContent->custom_floor_plan_path)) {
-            Storage::disk('public')->delete($outletContent->custom_floor_plan_path);
+        $oldPath = $outletContent->custom_floor_plan_path;
+        DB::transaction(function () use ($outletContent, $oldPath, $request, $audit): void {
+            $outletContent->update(['custom_floor_plan_path' => null]);
+            $audit->record($request, 'admin_event_floorplan_deleted', 'outlet_content', (int) $outletContent->outlet_contents_id, ['custom_floor_plan_path' => $oldPath], null);
+        });
+        if ($oldPath && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
         }
-        $outletContent->update(['custom_floor_plan_path' => null]);
 
         return redirect()
             ->route('admin.tables.index', ['outlet' => $outletContent->outlets_id, 'event' => $outletContent->outlet_contents_id])

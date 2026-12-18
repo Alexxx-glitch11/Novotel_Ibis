@@ -28,12 +28,19 @@ class ReservationController extends Controller
     {
         $outletId = is_numeric($request->query('outlet')) ? (int) $request->query('outlet') : null;
         $status = (string) $request->query('status', 'all');
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $activePeriod = $periodService->optionalPeriod($request);
         $date = trim((string) $request->query('date', ''));
         $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : '';
         $from = trim((string) $request->query('from', $date));
         $to = trim((string) $request->query('to', $date));
         $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) === 1 ? $from : '';
         $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) === 1 ? $to : '';
+        if ($activePeriod !== '' && $from === '' && $to === '') {
+            $pr = $periodService->dateRangeForPeriod($activePeriod);
+            $from = $pr['from'];
+            $to = $pr['to'];
+        }
         $search = trim((string) $request->query('q', ''));
 
         // Hasil pindai QR / input kode: langsung buka halaman detail reservasi.
@@ -78,7 +85,8 @@ class ReservationController extends Controller
                     $match->where('reservation_code', 'like', $term)
                         ->orWhere('customer_name', 'like', $term)
                         ->orWhere('customer_phone', 'like', $term)
-                        ->orWhere('customer_email', 'like', $term);
+                        ->orWhere('customer_email', 'like', $term)
+                        ->orWhereHas('tables', fn (Builder $tables) => $tables->where('table_code', 'like', $term));
                 });
             })
             ->orderByDesc('created_at')
@@ -94,6 +102,7 @@ class ReservationController extends Controller
             'date' => $date,
             'from' => $from,
             'to' => $to,
+            'activePeriod' => $activePeriod,
             'search' => $search,
             'stats' => $stats,
             'reservations' => $reservations,
@@ -161,11 +170,20 @@ class ReservationController extends Controller
         $outletId = is_numeric($request->query('outlet')) ? (int) $request->query('outlet') : null;
         $status = (string) $request->query('status', 'all');
         $filters = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
         ]);
-        $from = $filters['from'] ?? '';
-        $to = $filters['to'] ?? '';
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $activePeriod = $periodService->optionalPeriod($request);
+        $date = $filters['date'] ?? '';
+        $from = $filters['from'] ?? $date;
+        $to = $filters['to'] ?? $date;
+        if ($activePeriod !== '' && $from === '' && $to === '') {
+            $pr = $periodService->dateRangeForPeriod($activePeriod);
+            $from = $pr['from'];
+            $to = $pr['to'];
+        }
         $search = trim((string) $request->query('q', ''));
 
         $rows = Reservation::query()
@@ -179,7 +197,8 @@ class ReservationController extends Controller
                     $match->where('reservation_code', 'like', $term)
                         ->orWhere('customer_name', 'like', $term)
                         ->orWhere('customer_phone', 'like', $term)
-                        ->orWhere('customer_email', 'like', $term);
+                        ->orWhere('customer_email', 'like', $term)
+                        ->orWhereHas('tables', fn (Builder $tables) => $tables->where('table_code', 'like', $term));
                 });
             })
             ->orderByDesc('created_at')

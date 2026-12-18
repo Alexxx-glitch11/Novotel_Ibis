@@ -57,7 +57,11 @@ class EnforceIdleTimeout
                 continue;
             }
 
-            if (! $isBackgroundPoll && ($last === 0 || $guard === $targetGuard || $targetGuard === null)) {
+            if ($last === 0 && ($guard === $targetGuard || ($targetGuard === null && $guard === 'web'))) {
+                $request->session()->put($key, $now);
+            } elseif (! $isBackgroundPoll && $guard === $targetGuard) {
+                $request->session()->put($key, $now);
+            } elseif (! $isBackgroundPoll && $targetGuard === null && $guard === 'web') {
                 $request->session()->put($key, $now);
             }
         }

@@ -39,7 +39,7 @@ class DashboardController extends Controller
             ->whereDate('reservation_date', '>=', $today);
 
         $metrics = [
-            'today_total' => (clone $upcomingBase)->whereIn('reservation_status', ['confirmed', 'partially_arrived', 'checked_in', 'completed'])->count(),
+            'today_total' => (clone $todayBase)->whereIn('reservation_status', ['confirmed', 'partially_arrived', 'checked_in', 'completed'])->count(),
             'upcoming_two_hours' => $this->upcomingTwoHourCount(clone $todayBase, $tz),
             'not_checked_in' => (clone $upcomingBase)->whereIn('reservation_status', ['confirmed', 'partially_arrived'])->count(),
             'checked_in' => (clone $upcomingBase)->whereIn('reservation_status', ['checked_in', 'completed'])->count(),
@@ -48,12 +48,13 @@ class DashboardController extends Controller
 
         $arrivalsQuery = (clone $upcomingBase)
             ->with(['outlet', 'tables.area', 'latestPayment', 'checkIns.checkedInBy'])
-            ->whereIn('reservation_status', ['confirmed', 'partially_arrived', 'checked_in', 'completed'])
+            ->whereIn('reservation_status', ['confirmed', 'partially_arrived', 'checked_in'])
             ->when(in_array($status, ['confirmed', 'partially_arrived', 'checked_in'], true), fn (Builder $q) => $q->where('reservation_status', $status))
             ->when($areaId > 0, fn (Builder $q) => $q->whereHas('tables', fn (Builder $t) => $t->where('areas_id', $areaId)))
             ->when($search !== '', fn (Builder $q) => $this->applySearch($q, $search))
-            ->orderByDesc('created_at')
-            ->orderByDesc('reservations_id');
+            ->orderBy('reservation_date')
+            ->orderBy('start_time')
+            ->orderBy('reservations_id');
 
         $upcomingReservations = $arrivalsQuery->limit(8)->get();
 
@@ -77,6 +78,14 @@ class DashboardController extends Controller
         $areas = $this->areasForScope($request, $outletAccess, $outletId);
         $activeOutlet = $this->activeOutletModel($request, $outletAccess, $outletId);
 
+        $effectiveOutletIds = $outletId > 0
+            ? [$outletId]
+            : ($outletAccess->isGlobal($request->user())
+                ? Outlet::pluck('outlets_id')->map(fn ($id) => (int) $id)->all()
+                : $outletAccess->outletIds($request->user()));
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $periodStats = $periodService->cashierVisitStats($effectiveOutletIds, $periodService->resolvePeriod($request));
+
         return view('cashier.dashboard', compact(
             'metrics',
             'upcomingReservations',
@@ -89,6 +98,7 @@ class DashboardController extends Controller
             'areaId',
             'outletId',
             'activeOutlet',
+            'periodStats',
         ));
     }
 
@@ -98,11 +108,14 @@ class DashboardController extends Controller
         $tz = config('reservation.timezone', 'Asia/Jakarta');
         $today = now($tz)->toDateString();
 
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $activePeriod = $periodService->optionalPeriod($request);
         $date = trim((string) $request->query('date', ''));
         $hasExactDate = $date !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1;
         if (! $hasExactDate) {
             $date = '';
         }
+        $periodRange = (! $hasExactDate && $activePeriod !== '') ? $periodService->dateRangeForPeriod($activePeriod) : null;
         $search = trim((string) $request->query('q', ''));
         $status = (string) $request->query('status', 'all');
         $areaId = (int) $request->query('area', 0);
@@ -111,7 +124,9 @@ class DashboardController extends Controller
             ->when(
                 $hasExactDate,
                 fn (Builder $q) => $q->whereDate('reservation_date', $date),
-                fn (Builder $q) => $q->whereDate('reservation_date', '>=', $today),
+                fn (Builder $q) => $periodRange
+                    ? $q->whereBetween('reservation_date', [$periodRange['from'], $periodRange['to']])
+                    : $q->whereDate('reservation_date', '>=', $today),
             );
 
         $todayForTwoHour = $this->scopedReservationQuery($request, $outletAccess, $outletId)
@@ -129,7 +144,7 @@ class DashboardController extends Controller
         $reservationsQuery = (clone $dayBase)
             ->with(['outlet', 'tables.area', 'latestPayment', 'checkIns.checkedInBy'])
             ->when($status === 'all', fn (Builder $q) => $q->where('reservation_status', '!=', 'draft'))
-            ->when(in_array($status, ['confirmed', 'partially_arrived', 'checked_in', 'pending_payment', 'cancelled'], true), fn (Builder $q) => $q->where('reservation_status', $status))
+            ->when(in_array($status, ['confirmed', 'partially_arrived', 'checked_in', 'completed', 'pending_payment', 'cancelled', 'no_show', 'expired'], true), fn (Builder $q) => $q->where('reservation_status', $status))
             ->when($areaId > 0, fn (Builder $q) => $q->whereHas('tables', fn (Builder $t) => $t->where('areas_id', $areaId)))
             ->when($search !== '', fn (Builder $q) => $this->applySearch($q, $search))
             ->orderByDesc('created_at')
@@ -139,8 +154,10 @@ class DashboardController extends Controller
         $selectedReservation = $this->resolveSelectedReservation($request, $outletAccess, $outletId, $reservations->getCollection()->first());
         $areas = $this->areasForScope($request, $outletAccess, $outletId);
         $activeOutlet = $this->activeOutletModel($request, $outletAccess, $outletId);
-        $dateLabel = $hasExactDate ? Carbon::parse($date)->locale(app()->getLocale())->translatedFormat('d M Y') : 'Jadwal Aktif';
-        $isToday = ! $hasExactDate;
+        $dateLabel = $hasExactDate
+            ? Carbon::parse($date)->locale(app()->getLocale())->translatedFormat('d M Y')
+            : ($periodRange ? $periodRange['range_label'] : 'Jadwal Aktif');
+        $isToday = ! $hasExactDate && ! $periodRange;
 
         return view('cashier.reservations', compact(
             'metrics',
@@ -150,6 +167,7 @@ class DashboardController extends Controller
             'date',
             'dateLabel',
             'isToday',
+            'activePeriod',
             'search',
             'status',
             'areaId',
@@ -204,6 +222,8 @@ class DashboardController extends Controller
         $walkInFreeTables = $assignableTables->whereNotIn('tables_id', $assignedIds)->values();
         $walkInFreeTableCount = $walkInFreeTables->count();
         $walkInFreeSeatCount = (int) $walkInFreeTables->sum('capacity');
+        $canAssignTables = $availability->canCashierAssignTables($reservation);
+        $maxSingleTableCapacity = $availability->maxSingleTableCapacity((int) $reservation->outlets_id);
 
         return view('cashier.reservation-show', compact(
             'reservation',
@@ -214,6 +234,8 @@ class DashboardController extends Controller
             'qrVerifiedForBatch',
             'walkInFreeTableCount',
             'walkInFreeSeatCount',
+            'canAssignTables',
+            'maxSingleTableCapacity',
         ));
     }
 
@@ -249,7 +271,7 @@ class DashboardController extends Controller
             'checkin_logs_today' => (clone $checkinRelationBase)->whereDate('checked_in_at', $today)->count(),
             'cancellations_total' => $scopedReservations()->where(function (Builder $q): void {
                 $q->whereIn('reservation_status', ['cancelled', 'no_show'])
-                    ->orWhereHas('cancellationRequests', fn (Builder $c) => $c->where('requested_by', 'cashier'));
+                    ->orWhereHas('cancellationRequests', fn (Builder $c) => $c->where('requested_by', 'cashier')->whereIn('status', ['pending', 'approved']));
             })->count(),
         ];
 
@@ -273,6 +295,8 @@ class DashboardController extends Controller
             ? Carbon::parse($from ?: $to)->locale(app()->getLocale())->translatedFormat('d M Y') . (($to !== '' && $to !== $from) ? ' – ' . Carbon::parse($to)->locale(app()->getLocale())->translatedFormat('d M Y') : '')
             : (app()->getLocale() === 'en' ? 'All dates' : 'Semua tanggal');
 
+        $activePeriod = app(\App\Services\PeriodStatisticsService::class)->optionalPeriod($request);
+
         return view('cashier.history', compact(
             'metrics',
             'reservations',
@@ -280,6 +304,7 @@ class DashboardController extends Controller
             'from',
             'to',
             'dateLabel',
+            'activePeriod',
             'status',
             'search',
             'outletId',
@@ -352,8 +377,15 @@ class DashboardController extends Controller
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
         ]);
+        $periodService = app(\App\Services\PeriodStatisticsService::class);
+        $activePeriod = $periodService->optionalPeriod($request);
         $from = $filters['from'] ?? '';
         $to = $filters['to'] ?? '';
+        if ($activePeriod !== '' && $from === '' && $to === '') {
+            $pr = $periodService->dateRangeForPeriod($activePeriod);
+            $from = $pr['from'];
+            $to = $pr['to'];
+        }
         $hasDateRange = $from !== '' || $to !== '';
 
         $status = (string) $request->query('status', 'all');
@@ -546,9 +578,9 @@ class DashboardController extends Controller
 
             $outletAccess->assertCanAccess($request->user(), (int) $locked->outlets_id);
 
-            if (in_array($locked->reservation_status, ['cancelled', 'completed', 'expired', 'no_show'], true)) {
+            if (! in_array($locked->reservation_status, ['pending_payment', 'confirmed'], true)) {
                 throw ValidationException::withMessages([
-                    'reason' => 'Reservasi ini sudah berstatus ' . $locked->reservation_status . ' dan tidak dapat diajukan pembatalan.',
+                    'reason' => 'Pengajuan pembatalan hanya berlaku untuk reservasi berstatus Menunggu Pembayaran atau Terkonfirmasi (status saat ini: ' . $locked->reservation_status . ').',
                 ]);
             }
 
@@ -657,7 +689,8 @@ class DashboardController extends Controller
     {
         $now = now($tz);
         $from = $now->format('H:i:s');
-        $to = $now->copy()->addHours(2)->format('H:i:s');
+        $twoHoursLater = $now->copy()->addHours(2);
+        $to = $twoHoursLater->isSameDay($now) ? $twoHoursLater->format('H:i:s') : '23:59:59';
 
         return $todayBase
             ->whereIn('reservation_status', ['confirmed', 'partially_arrived'])

@@ -33,10 +33,111 @@ document.addEventListener('DOMContentLoaded', () => {
             if (e.key === 'Escape') setLang(false);
         });
     }
+    /* ===== Hidden Trigger 3x klik logo beranda -> masuk backend (/login) ===== */
+    const staffTrigger = document.querySelector('[data-staff-login-trigger]');
+    if (staffTrigger) {
+        let clickCount = 0;
+        let resetTimer = null;
+        let singleNavTimer = null;
+
+        staffTrigger.addEventListener('click', (e) => {
+            // Biarkan Ctrl/Cmd/Shift-click atau middle-click tetap berjalan normal.
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+
+            clickCount += 1;
+            clearTimeout(resetTimer);
+            clearTimeout(singleNavTimer);
+
+            if (clickCount >= 3) {
+                clickCount = 0;
+                const loginUrl = staffTrigger.getAttribute('data-login-url') || '/login';
+                window.location.href = loginUrl;
+                return;
+            }
+
+            if (clickCount === 1) {
+                singleNavTimer = window.setTimeout(() => {
+                    if (clickCount === 1) {
+                        clickCount = 0;
+                        if (staffTrigger.getAttribute('data-is-home') === '1') {
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                            setActiveNav('home');
+                        } else {
+                            window.location.href = staffTrigger.getAttribute('href') || '/';
+                        }
+                    }
+                }, 420);
+            }
+
+            resetTimer = window.setTimeout(() => {
+                clickCount = 0;
+            }, 1200);
+        });
+    }
+
+    /* ===== Underline aktif pada navbar pelanggan ===== */
+    const navItems = Array.from(document.querySelectorAll('#main-nav [data-nav-key]'));
+    const setActiveNav = (activeKey) => {
+        navItems.forEach((link) => {
+            const isActive = link.getAttribute('data-nav-key') === activeKey;
+            link.classList.toggle('text-neutral-900', isActive);
+            link.classList.toggle('after:scale-x-100', isActive);
+            link.classList.toggle('after:scale-x-0', !isActive);
+        });
+    };
+
+    const heroSection = document.getElementById('hero');
+    const outletSection = document.getElementById('pilih-restoran');
+    const isHomePage = Boolean(heroSection && outletSection);
+    let autoScrollCancelled = false;
+
+    if (isHomePage) {
+        const homeNav = document.querySelector('#main-nav [data-nav-key="home"]');
+        const restNav = document.querySelector('#main-nav [data-nav-key="restaurant"]');
+
+        if (window.location.hash === '#pilih-restoran') {
+            setActiveNav('restaurant');
+        }
+
+        homeNav?.addEventListener('click', (e) => {
+            e.preventDefault();
+            autoScrollCancelled = true;
+            setActiveNav('home');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (window.location.hash) {
+                history.replaceState(null, '', window.location.pathname);
+            }
+        });
+
+        restNav?.addEventListener('click', (e) => {
+            e.preventDefault();
+            autoScrollCancelled = true;
+            setActiveNav('restaurant');
+            outletSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            history.replaceState(null, '', '#pilih-restoran');
+        });
+
+        let navScrollRaf = null;
+        const syncNavUnderline = () => {
+            navScrollRaf = null;
+            const rect = outletSection.getBoundingClientRect();
+            const threshold = window.innerHeight * 0.45;
+            if (rect.top <= threshold) {
+                setActiveNav('restaurant');
+            } else {
+                setActiveNav('home');
+            }
+        };
+        window.addEventListener('scroll', () => {
+            if (!navScrollRaf) {
+                navScrollRaf = requestAnimationFrame(syncNavUnderline);
+            }
+        }, { passive: true });
+    }
+
     /* ===== Tombol "Reservasi Sekarang" -> slide ke outlet ===== */
     const btn = document.getElementById('btn-reservasi');
-    const outletSection = document.getElementById('pilih-restoran');
-    let autoScrollCancelled = false;
 
     const scrollToOutlets = (smooth = true) => {
         if (!outletSection) return;
@@ -44,6 +145,7 @@ document.addEventListener('DOMContentLoaded', () => {
             behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto',
             block: 'start',
         });
+        setActiveNav('restaurant');
         outletSection.classList.remove('pulse');
         void outletSection.offsetWidth;
         outletSection.classList.add('pulse');
@@ -55,51 +157,40 @@ document.addEventListener('DOMContentLoaded', () => {
             const target = document.querySelector(btn.dataset.target);
             if (!target) return;
             target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            setActiveNav('restaurant');
             target.classList.remove('pulse');
             void target.offsetWidth;
             target.classList.add('pulse');
         });
     }
 
-    /* ===== Auto-scroll (Ghost Scroll) saat pertama kali masuk landing page ===== */
+    /* ===== Auto-scroll (Ghost Scroll) saat masuk atau refresh beranda ===== */
     if (outletSection && !window.location.hash) {
-        const storageKey = 'dinea_landing_autoscrolled';
-        let alreadyScrolled = false;
-        try {
-            alreadyScrolled = sessionStorage.getItem(storageKey) === '1';
-        } catch (_) {}
+        const cancelAutoScroll = () => {
+            autoScrollCancelled = true;
+            window.removeEventListener('wheel', cancelAutoScroll);
+            window.removeEventListener('touchstart', cancelAutoScroll);
+            window.removeEventListener('keydown', onKeyCancel);
+        };
+        const onKeyCancel = (e) => {
+            if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Space', ' '].includes(e.key)) {
+                cancelAutoScroll();
+            }
+        };
 
-        if (!alreadyScrolled) {
-            const cancelAutoScroll = () => {
-                autoScrollCancelled = true;
-                window.removeEventListener('wheel', cancelAutoScroll);
-                window.removeEventListener('touchstart', cancelAutoScroll);
-                window.removeEventListener('keydown', onKeyCancel);
-            };
-            const onKeyCancel = (e) => {
-                if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Space', ' '].includes(e.key)) {
-                    cancelAutoScroll();
-                }
-            };
+        window.addEventListener('wheel', cancelAutoScroll, { passive: true, once: true });
+        window.addEventListener('touchstart', cancelAutoScroll, { passive: true, once: true });
+        window.addEventListener('keydown', onKeyCancel, { passive: true });
 
-            window.addEventListener('wheel', cancelAutoScroll, { passive: true, once: true });
-            window.addEventListener('touchstart', cancelAutoScroll, { passive: true, once: true });
-            window.addEventListener('keydown', onKeyCancel, { passive: true });
+        window.setTimeout(() => {
+            window.removeEventListener('wheel', cancelAutoScroll);
+            window.removeEventListener('touchstart', cancelAutoScroll);
+            window.removeEventListener('keydown', onKeyCancel);
 
-            window.setTimeout(() => {
-                window.removeEventListener('wheel', cancelAutoScroll);
-                window.removeEventListener('touchstart', cancelAutoScroll);
-                window.removeEventListener('keydown', onKeyCancel);
+            if (autoScrollCancelled || window.scrollY > 40) return;
 
-                if (autoScrollCancelled || window.scrollY > 40) return;
-
-                try {
-                    sessionStorage.setItem(storageKey, '1');
-                } catch (_) {}
-
-                scrollToOutlets(true);
-            }, 900);
-        }
+            scrollToOutlets(true);
+        }, 900);
     }
 
     /* ===== Slider hero ===== */
@@ -125,23 +216,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // duplikat slide pertama di akhir supaya putaran dari terakhir ke pertama mulus
     track.appendChild(track.children[0].cloneNode(true));
     syncHeroVideos();
-        // Gambar slide ke-2 dst. dimuat satu per satu setelah halaman selesai dimuat
-    function loadLazySlides() {
-        const pending = Array.from(track.querySelectorAll('[data-bg]'));
-        const next = () => {
-            const el = pending.shift();
-            if (!el) return;
-            const img = new Image();
-            img.onload = img.onerror = () => {
-                el.style.backgroundImage = "url('" + el.dataset.bg + "')";
-                next();
-            };
-            img.src = el.dataset.bg;
-        };
-        next();
-    }
-    if (document.readyState === 'complete') loadLazySlides();
-    else window.addEventListener('load', loadLazySlides);
+
+    // Pastikan gambar slide berikutnya sudah di-decode penuh sebelum perpindahan slide
+    Array.from(track.querySelectorAll('img')).forEach((img) => {
+        if (img.decode) {
+            img.decode().catch(() => {});
+        }
+    });
 
     const interval = parseInt(hero.dataset.interval, 10) || 5000;
     let index = 0;

@@ -41,6 +41,13 @@ class ExpireUnpaidReservations extends Command
 
                 $reservation->update(['reservation_status' => 'expired']);
                 $reservation->qrToken()->update(['is_active' => false]);
+                $reservation->cancellationRequests()
+                    ->where('status', 'pending')
+                    ->update([
+                        'status' => 'rejected',
+                        'decision_note' => 'Ditutup otomatis karena reservasi telah kedaluwarsa melewati batas waktu pembayaran.',
+                        'reviewed_at' => now(),
+                    ]);
 
                 // Bukti yang tak sempat diverifikasi dipindah ke riwayat finance agar antrean tidak menumpuk.
                 if ($hadProof) {

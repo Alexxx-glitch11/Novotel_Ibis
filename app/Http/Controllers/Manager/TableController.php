@@ -139,7 +139,11 @@ class TableController extends Controller
         }
 
         if ($eventId) {
-            OutletContent::where('outlet_contents_id', $eventId)->update(['uses_custom_layout' => true]);
+            $ev = OutletContent::find($eventId);
+            if ($ev) {
+                $ev->update(['uses_custom_layout' => true]);
+                $ev->syncSeatBookingMode();
+            }
         }
 
         $message = count($toCreate) === 1
@@ -154,10 +158,27 @@ class TableController extends Controller
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $table->outlets_id);
         $data = $this->validated($request, $table);
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $data['outlets_id']);
+
+        $structural = ['outlets_id', 'areas_id', 'table_code', 'capacity', 'min_capacity', 'visibility', 'booking_unit', 'outlet_contents_id'];
+        if ($table->hasActiveBookings() && collect($structural)->contains(fn ($key) => (string) $table->{$key} !== (string) $data[$key])) {
+            return $this->backTo($table, null, 'Meja/kursi sedang digunakan pada reservasi atau hold aktif; kode, area, outlet, visibilitas, tipe unit, event, dan kapasitasnya tidak dapat diubah sebelum reservasi selesai.', $request->input('return_event'));
+        }
+        if ($table->hasActiveHolds() && ! $data['is_active'] && $table->is_active) {
+            return $this->backTo($table, null, 'Meja/kursi sedang dalam proses hold pemesanan aktif sehingga tidak dapat dinonaktifkan saat ini.', $request->input('return_event'));
+        }
+
+        $oldEventId = $table->outlet_contents_id;
         $table->update($data);
 
         if (! empty($data['outlet_contents_id'])) {
-            OutletContent::where('outlet_contents_id', $data['outlet_contents_id'])->update(['uses_custom_layout' => true]);
+            $ev = OutletContent::find($data['outlet_contents_id']);
+            if ($ev) {
+                $ev->update(['uses_custom_layout' => true]);
+                $ev->syncSeatBookingMode();
+            }
+        }
+        if ($oldEventId && (int) $oldEventId !== (int) ($data['outlet_contents_id'] ?? 0)) {
+            OutletContent::find($oldEventId)?->syncSeatBookingMode();
         }
 
         return $this->backTo($table, __('manager.tbl_updated'), null, $request->input('return_event'));
@@ -166,15 +187,81 @@ class TableController extends Controller
     public function destroy(Request $request, Table $table): RedirectResponse
     {
         app(OutletAccess::class)->assertCanAccess($request->user(), (int) $table->outlets_id);
-        // Meja yang sudah punya riwayat reservasi tidak boleh dihapus (jejak data)
-        if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
-            return $this->backTo($table, null, __('manager.tbl_has_history'), $request->input('return_event'));
+        if ($table->hasActiveBookings()) {
+            return $this->backTo($table, null, 'Meja/kursi ' . $table->table_code . ' sedang digunakan pada reservasi atau hold aktif sehingga tidak dapat dihapus. Nonaktifkan saja atau tunggu hingga reservasi selesai.', $request->input('return_event'));
         }
 
+        $eventId = $table->outlet_contents_id;
         $redirect = $this->backTo($table, __('manager.tbl_deleted'), null, $request->input('return_event'));
-        $table->delete();
+        if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
+            $table->update(['is_active' => false]);
+            $table->delete();
+        } else {
+            $table->forceDelete();
+        }
+        if ($eventId) {
+            OutletContent::find($eventId)?->syncSeatBookingMode();
+        }
 
         return $redirect;
+    }
+
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'table_ids' => ['required', 'array', 'min:1'],
+            'table_ids.*' => ['required', 'integer'],
+        ], [
+            'table_ids.required' => 'Pilih minimal satu meja/kursi untuk dihapus.',
+        ]);
+
+        $tables = Table::whereIn('tables_id', $data['table_ids'])->get();
+        if ($tables->isEmpty()) {
+            return back()->with('error', 'Meja/kursi yang dipilih tidak ditemukan.');
+        }
+
+        $access = app(OutletAccess::class);
+        foreach ($tables as $table) {
+            $access->assertCanAccess($request->user(), (int) $table->outlets_id);
+        }
+
+        $deleted = 0;
+        $skippedCodes = [];
+
+        $affectedEventIds = [];
+        DB::transaction(function () use ($tables, &$deleted, &$skippedCodes, &$affectedEventIds): void {
+            foreach ($tables as $table) {
+                if ($table->hasActiveBookings()) {
+                    $skippedCodes[] = $table->table_code;
+                    continue;
+                }
+
+                if ($table->outlet_contents_id) {
+                    $affectedEventIds[] = (int) $table->outlet_contents_id;
+                }
+                if ($table->reservations()->exists() || $table->reservationHolds()->exists()) {
+                    $table->update(['is_active' => false]);
+                    $table->delete();
+                } else {
+                    $table->forceDelete();
+                }
+                $deleted++;
+            }
+            foreach (array_unique($affectedEventIds) as $evId) {
+                OutletContent::find($evId)?->syncSeatBookingMode();
+            }
+        });
+
+        if ($deleted === 0) {
+            return back()->with('error', 'Tidak ada meja/kursi yang dapat dihapus karena semuanya sedang terpakai reservasi/hold aktif (' . implode(', ', array_slice($skippedCodes, 0, 10)) . ').');
+        }
+
+        $msg = "{$deleted} meja/kursi berhasil dihapus.";
+        if ($skippedCodes !== []) {
+            $msg .= ' ' . count($skippedCodes) . ' dilewati karena ada reservasi/hold aktif (' . implode(', ', array_slice($skippedCodes, 0, 8)) . ').';
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function storeEventFloorPlan(Request $request, OutletContent $outletContent): RedirectResponse
@@ -258,9 +345,9 @@ class TableController extends Controller
             'outlets_id'         => ['required', 'integer', 'exists:outlets,outlets_id'],
             'visibility'         => ['nullable', Rule::in([Table::VISIBILITY_PUBLIC, Table::VISIBILITY_EVENT_ONLY, Table::VISIBILITY_BOTH])],
             'booking_unit'       => ['nullable', Rule::in([Table::UNIT_TABLE, Table::UNIT_SEAT])],
-            'outlet_contents_id' => ['nullable', 'integer', Rule::exists('outlet_contents', 'outlet_contents_id')->where('outlets_id', $outletId)->where('content_type', 'event')],
+            'outlet_contents_id' => ['nullable', 'integer', Rule::exists('outlet_contents', 'outlet_contents_id')->where('outlets_id', $outletId)->where('content_type', 'event')->whereNull('deleted_at')],
             'areas_id'           => ['nullable', 'integer', Rule::exists('areas', 'areas_id')->where('outlets_id', $outletId)],
-            'table_code'         => ['required', 'string', 'max:20'],
+            'table_code'         => ['required', 'string', 'max:32'],
             'capacity'           => ['required', 'integer', 'min:1', 'max:100'],
             'min_capacity'       => ['required', 'integer', 'min:1', 'lte:capacity'],
             'position_x'         => ['nullable', 'numeric', 'between:0,100'],

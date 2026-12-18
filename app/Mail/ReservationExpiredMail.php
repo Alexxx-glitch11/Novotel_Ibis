@@ -10,7 +10,7 @@ class ReservationExpiredMail extends ReservationMail
 {
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "Reservasi kedaluwarsa — {$this->reservation->reservation_code}");
+        return new Envelope(subject: "Pemberitahuan Kedaluwarsa Reservasi — {$this->reservation->reservation_code}");
     }
 
     public function content(): Content
@@ -19,8 +19,8 @@ class ReservationExpiredMail extends ReservationMail
 
         return new Content(view: 'emails.reservation.expired', with: array_merge($base, [
             'ctaUrl' => $base['signedUrl'],
-            'ctaLabel' => 'Lihat halaman reservasi',
-            'ctaFootnote' => 'Mohon jangan melakukan transfer untuk kode reservasi yang sudah kedaluwarsa.',
+            'ctaLabel' => 'Lihat Halaman Reservasi',
+            'ctaFootnote' => 'Mohon untuk tidak melakukan transfer atas kode reservasi yang telah kedaluwarsa.',
         ]));
     }
 }

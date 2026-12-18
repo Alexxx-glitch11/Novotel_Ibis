@@ -66,6 +66,7 @@ exit(1);
 
 if [ "${DEPLOY_RUN_MIGRATIONS:-false}" = "true" ]; then
     php artisan migrate --force
+    php artisan db:seed --class=AdminRolePermissionSeeder --force
 else
     echo "Skipping migrations; DEPLOY_RUN_MIGRATIONS is not true."
 fi

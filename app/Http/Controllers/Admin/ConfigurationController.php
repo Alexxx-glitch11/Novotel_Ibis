@@ -133,7 +133,7 @@ class ConfigurationController extends Controller
         }
 
         $data = $request->validate([
-            'bank_id' => ['nullable', 'string', 'max:40'],
+            'bank_id' => ['nullable', 'string', 'max:40', 'regex:/^[A-Za-z0-9_-]+$/'],
             'category' => ['required', 'string', 'max:50'],
             'custom_category' => ['nullable', 'string', 'max:50'],
             'bank_name' => ['required', 'string', 'max:100'],
@@ -160,8 +160,10 @@ class ConfigurationController extends Controller
         ];
 
         $updated = false;
+        $oldEntry = null;
         foreach ($accounts as $i => $existing) {
             if ($existing['id'] === $entry['id']) {
+                $oldEntry = $existing;
                 $accounts[$i] = $entry;
                 $updated = true;
                 break;
@@ -176,14 +178,19 @@ class ConfigurationController extends Controller
             return back()->withErrors(['is_active' => __('admin.active_bank_required')])->withInput();
         }
 
-        DB::transaction(function () use ($settings, $accounts, $request, $audit, $entry, $updated): void {
+        DB::transaction(function () use ($settings, $accounts, $request, $audit, $entry, $oldEntry, $updated): void {
             $settings->saveBankAccounts($accounts, $request->user()?->users_id);
             $audit->record(
                 $request,
                 'admin_configuration_updated',
                 'app_setting',
                 0,
-                null,
+                $oldEntry ? [
+                    'bank_category' => $oldEntry['category'] ?? null,
+                    'bank_name' => $oldEntry['bank_name'] ?? null,
+                    'bank_account_number' => $oldEntry['account_number'] ?? null,
+                    'bank_account_holder' => $oldEntry['account_holder'] ?? null,
+                ] : null,
                 [
                     'bank_account_action' => $updated ? 'Diperbarui' : 'Ditambahkan',
                     'bank_category' => $entry['category'],

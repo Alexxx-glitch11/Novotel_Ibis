@@ -153,7 +153,34 @@
                 <span class="ml-auto inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 bg-slate-100 px-2 py-0.5 text-slate-400">
                     <span class="size-1.5 rounded-full bg-slate-300"></span> Nonaktif
                 </span>
+                @if ($sortedTables->isNotEmpty())
+                    <button type="button" id="admin-bulk-toggle"
+                            class="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 transition hover:bg-red-100">
+                        Hapus Massal
+                    </button>
+                @endif
             </div>
+
+            @if ($sortedTables->isNotEmpty())
+                <form id="admin-bulk-table-form" method="POST" action="{{ route('admin.tables.bulk-destroy') }}" hidden
+                      onsubmit="return confirm('Hapus ' + this.querySelectorAll('input[name=&quot;table_ids[]&quot;]').length + ' meja/kursi terpilih? Meja dengan reservasi aktif akan dilewati otomatis.');"
+                      class="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/80 px-3 py-2 text-xs">
+                    @csrf
+                    <div id="admin-bulk-hidden-inputs"></div>
+                    <div class="flex flex-wrap items-center gap-2 text-red-900">
+                        <strong id="admin-bulk-count">0 dipilih</strong>
+                        <span class="text-[11px] text-red-700">· Klik meja/kursi atau klik huruf baris (A, B, C) untuk pilih 1 baris sekaligus.</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" id="admin-bulk-select-all" class="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">Pilih Semua</button>
+                        <button type="button" id="admin-bulk-clear" class="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">Batal Pilih</button>
+                        <button type="submit" id="admin-bulk-submit" disabled
+                                class="rounded-lg bg-red-600 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-45">
+                            Hapus Terpilih
+                        </button>
+                    </div>
+                </form>
+            @endif
 
             {{-- Grid Meja — gaya customer table picker --}}
             <div id="denah-canvas" class="mt-2.5 max-h-[400px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
@@ -162,8 +189,9 @@
                 @else
                     <div class="space-y-2.5">
                         @foreach ($groupedRows as $rowLabel => $rowTables)
-                            <div class="flex items-start gap-2.5">
-                                <span class="mt-1 grid size-7 shrink-0 place-items-center rounded-md bg-slate-200/80 text-[11px] font-bold text-slate-700">{{ $rowLabel }}</span>
+                            <div class="flex items-start gap-2.5" data-bulk-row="{{ $rowLabel }}">
+                                <button type="button" data-bulk-row-btn="{{ $rowLabel }}" title="Klik untuk pilih/batal 1 baris {{ $rowLabel }}"
+                                        class="mt-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-md bg-slate-200/80 text-[11px] font-bold text-slate-700 transition hover:bg-red-100 hover:text-red-700">{{ $rowLabel }}</button>
                                 <div class="grid flex-1 grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-7">
                                     @foreach ($rowTables as $t)
                                         @php
@@ -381,11 +409,35 @@
                 </select>
             </div>
 
+            {{-- Toolbar Hapus Massal Tabel Data Meja --}}
+            @if ($tables->isNotEmpty())
+                <form id="admin-table-list-bulk-form" method="POST" action="{{ route('admin.tables.bulk-destroy') }}"
+                      onsubmit="return confirm('Hapus ' + this.querySelectorAll('input[name=&quot;table_ids[]&quot;]').length + ' meja/kursi terpilih? Meja dengan reservasi aktif akan dilewati otomatis.');"
+                      class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs transition">
+                    @csrf
+                    @if ($selectedEvent)
+                        <input type="hidden" name="return_event" value="{{ $selectedEvent->outlet_contents_id }}">
+                    @endif
+                    <div id="admin-table-list-bulk-inputs"></div>
+                    <span class="font-semibold text-slate-600" id="admin-table-list-bulk-count">Centang meja di tabel untuk hapus cepat</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" id="admin-table-list-bulk-clear" hidden class="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
+                        <button type="submit" id="admin-table-list-bulk-submit" disabled
+                                class="rounded-lg bg-red-600 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400">
+                            Hapus Terpilih
+                        </button>
+                    </div>
+                </form>
+            @endif
+
             {{-- Tabel Daftar Meja Terbatas dengan Sticky Header --}}
             <div class="admin-table-wrap mt-3 max-h-[440px] overflow-x-auto overflow-y-auto rounded-lg border border-slate-200">
-                <table class="admin-table !border-0 [&_th]:!px-2.5 [&_th]:!py-2.5 [&_th:last-child]:!pr-4 [&_td]:!px-2.5 [&_td]:!py-2.5 [&_td:last-child]:!pr-4 [&_td]:!text-xs">
+                <table class="admin-table !w-full !min-w-0 !border-0 [&_th]:!px-2 [&_th]:!py-2.5 [&_th:last-child]:!pr-3 [&_td]:!px-2 [&_td]:!py-2.5 [&_td:last-child]:!pr-3 [&_td]:!text-xs">
                     <thead class="sticky top-0 z-10 bg-[#f8fafc] [&_th]:bg-[#f8fafc] [&_th]:shadow-[inset_0_-1px_0_#e2e8f0]">
                         <tr>
+                            <th style="width:36px;">
+                                <input type="checkbox" id="admin-table-select-all" aria-label="Pilih semua meja" class="size-4 cursor-pointer accent-[#21265d]">
+                            </th>
                             <th>KODE</th>
                             <th>KAPASITAS</th>
                             <th>AREA</th>
@@ -416,6 +468,10 @@
                                 };
                             @endphp
                             <tr data-table-row data-row-id="{{ $t->tables_id }}" data-row-code="{{ strtolower($t->table_code) }}" data-row-active="{{ $t->is_active ? '1' : '0' }}">
+                                <td>
+                                    <input type="checkbox" class="js-admin-table-check size-4 cursor-pointer accent-[#21265d]"
+                                           value="{{ $t->tables_id }}" aria-label="Pilih meja {{ $t->table_code }}">
+                                </td>
                                 <td>
                                     <strong>{{ $t->table_code }}</strong>
                                     @if ($t->isSeatUnit())
@@ -450,10 +506,10 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="5" class="admin-empty">Belum ada meja di area ini.</td></tr>
+                            <tr><td colspan="6" class="admin-empty">Belum ada meja di area ini.</td></tr>
                         @endforelse
                         <tr id="admin-table-filter-empty" class="hidden">
-                            <td colspan="5" class="py-8 text-center text-xs text-slate-400">{{ __('admin.table_empty_filter') }}</td>
+                            <td colspan="6" class="py-8 text-center text-xs text-slate-400">{{ __('admin.table_empty_filter') }}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -461,7 +517,7 @@
         </section>
     </div>
 
-    <p class="admin-footnote">Admin dan Manager berbagi struktur meja &amp; denah yang sama. Meja dengan riwayat reservasi tidak dapat diubah kodenya maupun dihapus.</p>
+    <p class="admin-footnote">Admin dan Manager berbagi struktur meja &amp; denah yang sama secara sinkron. Meja dengan reservasi aktif dilindungi otomatis, sedangkan meja tanpa reservasi aktif dapat dihapus kapan saja tanpa menghilangkan riwayat transaksi lama.</p>
 
     @if ($activeFloorPlanUrl)
         <div id="admin-floorplan-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/75 p-4" role="dialog" aria-modal="true" onclick="if (event.target === this) { this.classList.add('hidden'); this.classList.remove('flex'); }">
@@ -631,8 +687,88 @@
     document.querySelectorAll('.js-edit').forEach((b) =>
         b.addEventListener('click', () => open(JSON.parse(b.dataset.table))));
 
+    // Mode Hapus Massal (pilih banyak / pilih 1 baris)
+    let bulkMode = false;
+    const bulkSelected = new Set();
+    const bulkToggleBtn = document.getElementById('admin-bulk-toggle');
+    const bulkForm = document.getElementById('admin-bulk-table-form');
+    const bulkInputs = document.getElementById('admin-bulk-hidden-inputs');
+    const bulkCountEl = document.getElementById('admin-bulk-count');
+    const bulkSubmitBtn = document.getElementById('admin-bulk-submit');
+    const bulkCls = ['!border-red-500', '!bg-red-100', '!text-red-800', 'ring-2', 'ring-red-400/60'];
+
+    function syncBulkUI() {
+        Object.entries(markers).forEach(([id, o]) => {
+            o.el.classList.toggle('!border-red-500', bulkSelected.has(id));
+            o.el.classList.toggle('!bg-red-100', bulkSelected.has(id));
+            o.el.classList.toggle('!text-red-800', bulkSelected.has(id));
+            o.el.classList.toggle('ring-2', bulkSelected.has(id));
+            o.el.classList.toggle('ring-red-400/60', bulkSelected.has(id));
+        });
+        if (bulkInputs) {
+            bulkInputs.innerHTML = '';
+            bulkSelected.forEach((id) => {
+                const inp = document.createElement('input');
+                inp.type = 'hidden';
+                inp.name = 'table_ids[]';
+                inp.value = id;
+                bulkInputs.appendChild(inp);
+            });
+        }
+        if (bulkCountEl) bulkCountEl.textContent = `${bulkSelected.size} dipilih`;
+        if (bulkSubmitBtn) {
+            bulkSubmitBtn.disabled = bulkSelected.size === 0;
+            bulkSubmitBtn.textContent = bulkSelected.size > 0 ? `Hapus Terpilih (${bulkSelected.size})` : 'Hapus Terpilih';
+        }
+    }
+
+    function setBulkMode(on) {
+        bulkMode = on;
+        if (bulkForm) bulkForm.hidden = !on;
+        if (bulkToggleBtn) {
+            bulkToggleBtn.textContent = on ? 'Tutup Mode Hapus' : 'Hapus Massal';
+            bulkToggleBtn.classList.toggle('bg-red-600', on);
+            bulkToggleBtn.classList.toggle('text-white', on);
+            bulkToggleBtn.classList.toggle('bg-red-50', !on);
+            bulkToggleBtn.classList.toggle('text-red-700', !on);
+        }
+        if (!on) {
+            bulkSelected.clear();
+            syncBulkUI();
+        } else {
+            close();
+        }
+    }
+
+    bulkToggleBtn?.addEventListener('click', () => setBulkMode(!bulkMode));
+    document.getElementById('admin-bulk-select-all')?.addEventListener('click', () => {
+        Object.keys(markers).forEach((id) => bulkSelected.add(id));
+        syncBulkUI();
+    });
+    document.getElementById('admin-bulk-clear')?.addEventListener('click', () => {
+        bulkSelected.clear();
+        syncBulkUI();
+    });
+    canvas.querySelectorAll('[data-bulk-row-btn]').forEach((rowBtn) => {
+        rowBtn.addEventListener('click', () => {
+            if (!bulkMode) setBulkMode(true);
+            const rowWrap = rowBtn.closest('[data-bulk-row]');
+            const ids = Array.from(rowWrap.querySelectorAll('[data-marker]')).map((el) => el.dataset.marker);
+            const allPicked = ids.every((id) => bulkSelected.has(id));
+            ids.forEach((id) => allPicked ? bulkSelected.delete(id) : bulkSelected.add(id));
+            syncBulkUI();
+        });
+    });
+
     Object.entries(markers).forEach(([id, o]) =>
-        o.el.addEventListener('click', () => document.querySelector(`.js-edit[data-id="${id}"]`)?.click()));
+        o.el.addEventListener('click', () => {
+            if (bulkMode) {
+                bulkSelected.has(id) ? bulkSelected.delete(id) : bulkSelected.add(id);
+                syncBulkUI();
+                return;
+            }
+            document.querySelector(`.js-edit[data-id="${id}"]`)?.click();
+        }));
 
     f.code.addEventListener('input', preview);
 
@@ -669,7 +805,67 @@
         if (emptyFilterRow && tableRows.length > 0) {
             emptyFilterRow.classList.toggle('hidden', visible > 0);
         }
+        syncAdminTableListBulk();
     }
+
+    // Checkbox hapus massal langsung pada Tabel Data Meja
+    const listSelectAll = document.getElementById('admin-table-select-all');
+    const listBulkBar = document.getElementById('admin-table-list-bulk-form');
+    const listBulkInputs = document.getElementById('admin-table-list-bulk-inputs');
+    const listBulkCount = document.getElementById('admin-table-list-bulk-count');
+    const listBulkClear = document.getElementById('admin-table-list-bulk-clear');
+    const listBulkSubmit = document.getElementById('admin-table-list-bulk-submit');
+    const listChecks = () => Array.from(document.querySelectorAll('.js-admin-table-check'));
+
+    function syncAdminTableListBulk() {
+        const checks = listChecks();
+        const visibleChecks = checks.filter((c) => !c.closest('tr')?.classList.contains('hidden'));
+        const checked = checks.filter((c) => c.checked);
+        const ids = checked.map((c) => c.value);
+
+        if (listBulkInputs) {
+            listBulkInputs.innerHTML = '';
+            ids.forEach((id) => {
+                const inp = document.createElement('input');
+                inp.type = 'hidden';
+                inp.name = 'table_ids[]';
+                inp.value = id;
+                listBulkInputs.appendChild(inp);
+            });
+        }
+        if (listBulkCount) {
+            listBulkCount.textContent = ids.length > 0 ? `${ids.length} meja dipilih` : 'Centang meja di tabel untuk hapus cepat';
+            listBulkCount.classList.toggle('text-red-900', ids.length > 0);
+            listBulkCount.classList.toggle('text-slate-600', ids.length === 0);
+        }
+        if (listBulkBar) {
+            listBulkBar.classList.toggle('border-red-200', ids.length > 0);
+            listBulkBar.classList.toggle('bg-red-50/80', ids.length > 0);
+            listBulkBar.classList.toggle('border-slate-200', ids.length === 0);
+            listBulkBar.classList.toggle('bg-slate-50/80', ids.length === 0);
+        }
+        if (listBulkClear) listBulkClear.hidden = ids.length === 0;
+        if (listBulkSubmit) {
+            listBulkSubmit.disabled = ids.length === 0;
+            listBulkSubmit.textContent = ids.length > 0 ? `Hapus Terpilih (${ids.length})` : 'Hapus Terpilih';
+        }
+        if (listSelectAll) {
+            listSelectAll.checked = visibleChecks.length > 0 && visibleChecks.every((c) => c.checked);
+            listSelectAll.indeterminate = visibleChecks.some((c) => c.checked) && !listSelectAll.checked;
+        }
+    }
+
+    listChecks().forEach((c) => c.addEventListener('change', syncAdminTableListBulk));
+    listSelectAll?.addEventListener('change', () => {
+        listChecks()
+            .filter((c) => !c.closest('tr')?.classList.contains('hidden'))
+            .forEach((c) => { c.checked = listSelectAll.checked; });
+        syncAdminTableListBulk();
+    });
+    listBulkClear?.addEventListener('click', () => {
+        listChecks().forEach((c) => { c.checked = false; });
+        syncAdminTableListBulk();
+    });
 
     quickSearch?.addEventListener('input', applyTableFilter);
     quickStatus?.addEventListener('change', applyTableFilter);

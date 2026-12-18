@@ -11,17 +11,31 @@ class EnsurePortalRole
 {
     public function handle(Request $request, Closure $next, string $guard, string $roles): Response
     {
+        $allowedRoles = array_filter(explode('|', $roles));
+        $activeGuardName = $guard;
         $authGuard = Auth::guard($guard);
 
         if (! $authGuard->check()) {
-            return redirect()->guest(route('login'));
+            // Allow already-authenticated Admin to enter portals that permit 'admin' role
+            if (in_array('admin', $allowedRoles, true) && Auth::guard('admin')->check()) {
+                $activeGuardName = 'admin';
+                $authGuard = Auth::guard('admin');
+            } else {
+                return redirect()->guest(route('login'));
+            }
         }
 
-        Auth::shouldUse($guard);
+        Auth::shouldUse($activeGuardName);
         $user = $authGuard->user();
-        $allowedRoles = array_filter(explode('|', $roles));
 
-        abort_unless($user && $user->is_active && $user->hasAnyRole($allowedRoles), 403);
+        if (! $user || ! $user->is_active) {
+            $authGuard->logout();
+            $request->session()->forget("last_activity_at.{$activeGuardName}");
+
+            return redirect()->guest(route('login'))->withErrors(['email' => 'Akun Anda sedang dinonaktifkan.']);
+        }
+
+        abort_unless($user->hasAnyRole($allowedRoles), 403);
         if (! $user->hasRole('admin') && ! app(\App\Services\OutletAccess::class)->outletIds($user)) {
             $landingRoutes = [
                 'finance.dashboard', 'finance.live-status', 'finance.logout', 'finance.profile.*',

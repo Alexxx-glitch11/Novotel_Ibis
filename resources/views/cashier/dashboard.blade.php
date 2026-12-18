@@ -63,6 +63,22 @@
     </div>
 </section>
 
+{{-- Statistik Kunjungan & Check-In Mingguan / Bulanan / Tahunan --}}
+<div class="mt-5">
+    @include('partials.period-stats-card', [
+        'routeName' => 'cashier.dashboard',
+        'periodStats' => $periodStats,
+        'title' => 'Statistik Kunjungan & Check-In (' . ($periodStats['period_label'] ?? 'Mingguan') . ')',
+        'subtitle' => 'Filter statistik jadwal & kedatangan tamu mingguan, bulanan, atau tahunan',
+        'summaryNote' => ($periodStats['count'] ?? 0) . ' reservasi hadir',
+        'summaryPills' => [
+            ['label' => 'Tamu Hadir', 'value' => ($periodStats['guests_count'] ?? 0) . ' org'],
+            ['label' => 'Check-In / Selesai', 'value' => ($periodStats['count'] ?? 0) . ' reservasi'],
+            ['label' => 'No-show', 'value' => ($periodStats['no_show_count'] ?? 0) . ' reservasi'],
+        ],
+    ])
+</div>
+
 <div class="cashier-split-main cashier-split-main--stretch">
     {{-- Left Card: Kedatangan berikutnya --}}
     <section class="cashier-card cashier-card-pad cashier-card--stretch">

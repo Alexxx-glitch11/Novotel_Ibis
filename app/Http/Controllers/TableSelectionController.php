@@ -188,6 +188,16 @@ class TableSelectionController extends Controller
             return view('reservasi.menu', compact('outlet', 'flow', 'hold', 'selectedTable', 'menuItems', 'selectedMenuItems', 'activeEvents', 'selectedEvent'));
         }
         if ($step === 'review') {
+            $mustPickMenu = (bool) ($flow['requires_menu'] ?? true) && ((float) ($flow['price_per_pax'] ?? 0) <= 0);
+            $hasSelectedMenu = collect($selectedMenuItems)->filter(fn ($q) => (int) $q > 0)->isNotEmpty();
+            if ($mustPickMenu && ! $hasSelectedMenu) {
+                $flow['step'] = 'menu';
+                $request->session()->put($this->flowKey($outlet->code), $flow);
+
+                return redirect()->route('reservasi.outlet', ['outlet' => $outlet->code, 'step' => 'menu'])
+                    ->withErrors(['items' => 'Silakan pilih minimal 1 menu untuk melanjutkan reservasi.']);
+            }
+
             if (empty($flow['preview_reservation_code'])) {
                 $flow['preview_reservation_code'] = Reservation::generateCode($outlet, $flow['reservation_date']);
                 $request->session()->put($this->flowKey($outlet->code), $flow);
@@ -273,6 +283,7 @@ class TableSelectionController extends Controller
                     $end->format('H:i:s'),
                     null,
                     (int) $selectedEvent->outlet_contents_id,
+                    true,
                 );
                 $seatTableData = $tablesWithSeats->mapWithKeys(fn ($t) => [
                     (int) $t->tables_id => (int) $t->remaining_seats,
@@ -297,6 +308,7 @@ class TableSelectionController extends Controller
                 'can_accommodate_group' => false,
                 'area_capacities' => [],
                 'seat_table_data' => $seatTableData,
+                'allows_seat_booking' => $allowsSeatBooking,
                 'uses_custom_layout' => true,
             ]);
         }
@@ -342,6 +354,9 @@ class TableSelectionController extends Controller
                 $start->toDateString(),
                 $start->format('H:i:s'),
                 $end->format('H:i:s'),
+                null,
+                null,
+                true,
             );
             $seatTableData = $tablesWithSeats->mapWithKeys(fn ($t) => [
                 (int) $t->tables_id => (int) $t->remaining_seats,
@@ -356,6 +371,7 @@ class TableSelectionController extends Controller
             'can_accommodate_group' => false,
             'area_capacities' => [],
             'seat_table_data' => $seatTableData,
+            'allows_seat_booking' => $allowsSeatBooking,
             'uses_custom_layout' => false,
         ]);
     }
@@ -450,7 +466,7 @@ class TableSelectionController extends Controller
         $flow = [
             'customer_name' => $data['customer_name'],
             'customer_phone' => $data['customer_phone'],
-            'customer_email' => $data['customer_email'],
+            'customer_email' => mb_strtolower(trim($data['customer_email'])),
             'adult_count' => (int) $data['adult_count'],
             'children_count' => (int) $data['children_count'],
             'guest_count' => $data['guest_count'],
@@ -500,7 +516,13 @@ class TableSelectionController extends Controller
             if (empty($seatAllocations)) {
                 throw ValidationException::withMessages(['tables_id' => __('ui.table_unavailable')]);
             }
-            $flow['seats_requested'] = array_sum($seatAllocations);
+            $totalSeatsAllocated = array_sum($seatAllocations);
+            if ($totalSeatsAllocated !== (int) $data['guest_count']) {
+                throw ValidationException::withMessages([
+                    'seats_requested' => "Jumlah kursi yang dipilih ({$totalSeatsAllocated}) harus sama dengan jumlah tamu ({$data['guest_count']} orang).",
+                ]);
+            }
+            $flow['seats_requested'] = $totalSeatsAllocated;
             ksort($seatAllocations);
         }
 
@@ -717,6 +739,28 @@ class TableSelectionController extends Controller
         $requestedItems = collect($flow['menu_items'] ?? [])->mapWithKeys(
             fn ($quantity, $id) => [(int) $id => (int) $quantity],
         )->filter(fn ($quantity) => $quantity > 0);
+        $liveEventCheck = ! empty($flow['event_id'])
+            ? OutletContent::query()
+                ->where('outlets_id', $outlet->outlets_id)
+                ->where('content_type', 'event')
+                ->where('status', 'published')
+                ->find((int) $flow['event_id'])
+            : null;
+        if (! empty($flow['event_id']) && ! $liveEventCheck) {
+            $request->session()->forget($flowKey);
+
+            return redirect()->route('reservasi.outlet', $outlet->code)
+                ->withErrors(['event_id' => 'Event yang dipilih sudah tidak tersedia. Silakan buat reservasi ulang.']);
+        }
+        $effectiveRequiresMenu = $liveEventCheck ? (bool) $liveEventCheck->requires_menu : (bool) ($flow['requires_menu'] ?? true);
+        $effectivePricePerPax = $liveEventCheck ? (float) $liveEventCheck->price_per_pax : (float) ($flow['price_per_pax'] ?? 0);
+        if ($effectiveRequiresMenu && $effectivePricePerPax <= 0 && $requestedItems->isEmpty()) {
+            $flow['step'] = 'menu';
+            $request->session()->put($flowKey, $flow);
+
+            return redirect()->route('reservasi.outlet', ['outlet' => $outlet->code, 'step' => 'menu'])
+                ->withErrors(['items' => 'Silakan pilih minimal 1 menu untuk melanjutkan reservasi.']);
+        }
         $availableMenuIds = $outlet->menuItems()
             ->where('is_available', true)
             ->whereHas('category', fn ($query) => $query->where('is_active', true))
@@ -764,9 +808,13 @@ class TableSelectionController extends Controller
             } elseif ($requiresTable) {
                 $holdTables = $hold->tables()->withPivot('booked_seats')->lockForUpdate()->get();
                 $table = $holdTables->first();
+                if ($holdTables->contains(fn ($t) => ! $t->is_active)) {
+                    $hold->update(['status' => 'released']);
+                    return null;
+                }
                 if ($isSeatBooking) {
                     $totalBookedSeats = $holdTables->sum(fn ($t) => (int) ($t->pivot->booked_seats ?? 0));
-                    if ($holdTables->isEmpty() || $totalBookedSeats < 1) {
+                    if ($holdTables->isEmpty() || $totalBookedSeats !== (int) $flow['guest_count']) {
                         $hold->update(['status' => 'released']);
                         return null;
                     }
@@ -789,10 +837,32 @@ class TableSelectionController extends Controller
                 return null;
             }
 
+            $liveEvent = ! empty($flow['event_id'])
+                ? OutletContent::query()
+                    ->where('outlets_id', $outlet->outlets_id)
+                    ->where('content_type', 'event')
+                    ->where('status', 'published')
+                    ->lockForUpdate()
+                    ->find((int) $flow['event_id'])
+                : null;
+            if (! empty($flow['event_id']) && ! $liveEvent) {
+                $hold->update(['status' => 'released']);
+                return null;
+            }
+            if ($liveEvent) {
+                $eventDate = $flow['reservation_date'];
+                if (($liveEvent->starts_on && $liveEvent->starts_on->toDateString() > $eventDate)
+                    || ($liveEvent->ends_on && $liveEvent->ends_on->toDateString() < $eventDate)) {
+                    $hold->update(['status' => 'released']);
+                    return null;
+                }
+            }
+
             $menuSubtotal = round($requestedItems
                 ->map(fn ($quantity, $id) => (float) $menuItems[$id]->price * $quantity)
                 ->sum(), 2);
-            $eventSubtotal = round(((float) ($flow['price_per_pax'] ?? 0)) * (int) $flow['guest_count'], 2);
+            $livePricePerPax = $liveEvent ? (float) $liveEvent->price_per_pax : (float) ($flow['price_per_pax'] ?? 0);
+            $eventSubtotal = round($livePricePerPax * (int) $flow['guest_count'], 2);
             $subtotal = round($menuSubtotal + $eventSubtotal, 2);
             $taxServiceRate = \App\Models\TaxServiceRate::activeFor((int) $outlet->outlets_id, $flow['reservation_date']);
             $serviceRate = (float) ($taxServiceRate?->service_rate ?? 5);
@@ -991,7 +1061,7 @@ class TableSelectionController extends Controller
             ->firstOrFail();
         abort_unless($reservation->qrToken?->token, 404);
         abort_unless(
-            $reservation->reservation_status === 'confirmed'
+            in_array($reservation->reservation_status, ['confirmed', 'partially_arrived', 'checked_in'], true)
                 && $reservation->latestPayment?->payment_status === 'paid'
                 && $reservation->qrToken->is_active,
             403,
@@ -1020,37 +1090,60 @@ class TableSelectionController extends Controller
         $reservation = Reservation::where('outlets_id', $outlet->outlets_id)
             ->where('reservation_code', $code)
             ->firstOrFail();
-        abort_unless($reservation->reservation_status === 'pending_payment', 409, 'Reservasi ini tidak lagi menunggu pembayaran.');
-        abort_if($reservation->payment_due_at?->isPast(), 409, 'Batas waktu pembayaran sudah berakhir dan meja telah dilepas. Silakan buat reservasi baru.');
-        $payment = $reservation->payments()->latest('payments_id')->firstOrFail();
-        abort_unless(in_array($payment->payment_status, ['unpaid', 'rejected'], true), 409, 'Bukti pembayaran ini sedang atau sudah diverifikasi.');
 
+        $tz = config('reservation.timezone', 'Asia/Jakarta');
         $activeBanks = collect($this->settings->bankAccounts(true));
         $chosenBankNumber = trim((string) ($validated['bank_destination'] ?? ''));
-        $bankDestination = $activeBanks->firstWhere('account_number', $chosenBankNumber)['account_number']
-            ?? $payment->bank_destination
-            ?? $this->settings->bankAccountNumber();
 
         $file = $validated['payment_proof'];
         $path = $file->store("payment-proofs/{$reservation->reservations_id}", 'local');
         if (! $path) {
             throw ValidationException::withMessages(['payment_proof' => __('confirm.err_proof_not_saved')]);
         }
-        $oldPath = $payment->proof_file_path;
-        $payment->update([
-            'bank_destination' => substr((string) ($bankDestination ?: 'unconfigured'), 0, 50),
-            'proof_file_path' => $path,
-            'proof_uploaded_at' => now(),
-            'payment_status' => 'pending_verification',
-            'verified_at' => null,
-            'users_id_verified_by' => null,
-            'rejection_reason' => null,
-        ]);
-        if ($oldPath) {
+
+        $oldPath = null;
+        try {
+            DB::transaction(function () use ($reservation, $tz, $activeBanks, $chosenBankNumber, $path, &$oldPath): void {
+                $lockedRes = Reservation::whereKey($reservation->getKey())->lockForUpdate()->firstOrFail();
+                abort_unless($lockedRes->reservation_status === 'pending_payment', 409, 'Reservasi ini tidak lagi menunggu pembayaran.');
+                abort_if($lockedRes->payment_due_at?->isPast(), 409, 'Batas waktu pembayaran sudah berakhir dan meja telah dilepas. Silakan buat reservasi baru.');
+                $endAt = Carbon::parse($lockedRes->reservation_date->toDateString() . ' ' . $lockedRes->end_time, $tz);
+                abort_if($endAt->isPast(), 409, 'Jadwal reservasi ini sudah berlalu. Silakan buat reservasi baru.');
+                abort_if(
+                    $lockedRes->cancellationRequests()->where('status', 'pending')->exists(),
+                    409,
+                    'Reservasi ini sedang dalam proses pengajuan pembatalan.',
+                );
+
+                $payment = $lockedRes->payments()->latest('payments_id')->lockForUpdate()->firstOrFail();
+                abort_unless(in_array($payment->payment_status, ['unpaid', 'rejected'], true), 409, 'Bukti pembayaran ini sedang atau sudah diverifikasi.');
+
+                $bankDestination = $activeBanks->firstWhere('account_number', $chosenBankNumber)['account_number']
+                    ?? $payment->bank_destination
+                    ?? $this->settings->bankAccountNumber();
+
+                $oldPath = $payment->proof_file_path;
+                $payment->update([
+                    'bank_destination' => substr((string) ($bankDestination ?: 'unconfigured'), 0, 50),
+                    'proof_file_path' => $path,
+                    'proof_uploaded_at' => now(),
+                    'payment_status' => 'pending_verification',
+                    'verified_at' => null,
+                    'users_id_verified_by' => null,
+                    'rejection_reason' => null,
+                ]);
+                // Bukti masuk: meja ditahan sampai finance konfirmasi (maks. 2 hari).
+                $lockedRes->update(['payment_due_at' => now()->addHours($this->settings->verificationHoldHours())]);
+            });
+        } catch (\Throwable $e) {
+            Storage::disk('local')->delete($path);
+            throw $e;
+        }
+
+        if ($oldPath && $oldPath !== $path) {
             Storage::disk('local')->delete($oldPath);
         }
-        // Bukti masuk: meja ditahan sampai finance konfirmasi (maks. 2 hari).
-        $reservation->update(['payment_due_at' => now()->addHours($this->settings->verificationHoldHours())]);
+
         $this->notifier->proofReceived($reservation->refresh());
 
         return redirect()->route('reservasi.confirmation', ['outlet' => $outlet->code, 'code' => $code])

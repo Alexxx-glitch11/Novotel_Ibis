@@ -10,7 +10,7 @@ class PaymentProofReceivedMail extends ReservationMail
 {
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "Bukti pembayaran diterima — reservasi {$this->reservation->reservation_code}");
+        return new Envelope(subject: "Konfirmasi Penerimaan Bukti Pembayaran — {$this->reservation->reservation_code}");
     }
 
     public function content(): Content
@@ -19,7 +19,7 @@ class PaymentProofReceivedMail extends ReservationMail
 
         return new Content(view: 'emails.reservation.proof-received', with: array_merge($base, [
             'ctaUrl' => $base['signedUrl'],
-            'ctaLabel' => 'Pantau status verifikasi',
+            'ctaLabel' => 'Pantau Status Verifikasi',
         ]));
     }
 }

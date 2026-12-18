@@ -60,19 +60,23 @@ class LiveUpdatesController extends Controller
             $outletAccess->scope($payBase, $user, 'reservation');
         }
 
-        $payAgg = (clone $payBase)
+        $payPendingAgg = (clone $payBase)
+            ->where('payment_status', 'pending_verification')
             ->selectRaw('COALESCE(MAX(payments_id), 0) as max_id, MAX(updated_at) as max_updated, COUNT(*) as total')
             ->first();
 
-        $payPendingCount = (clone $payBase)
-            ->where('payment_status', 'pending_verification')
-            ->count();
+        $payPendingCount = (int) ($payPendingAgg->total ?? 0);
+        $payPendingSig = sprintf('%s:%s:%s', $payPendingAgg->max_id ?? 0, $payPendingAgg->max_updated ?? '', $payPendingCount);
 
-        $payVerifiedCount = (clone $payBase)
+        $payHistoryAgg = (clone $payBase)
             ->whereIn('payment_status', ['paid', 'rejected'])
-            ->count();
+            ->selectRaw('COALESCE(MAX(payments_id), 0) as max_id, MAX(updated_at) as max_updated, COUNT(*) as total')
+            ->first();
 
-        $paySig = sprintf('%s:%s:%s:%s', $payAgg->max_id ?? 0, $payAgg->max_updated ?? '', $payPendingCount, $payVerifiedCount);
+        $payVerifiedCount = (int) ($payHistoryAgg->total ?? 0);
+        $payHistorySig = sprintf('%s:%s:%s', $payHistoryAgg->max_id ?? 0, $payHistoryAgg->max_updated ?? '', $payVerifiedCount);
+
+        $paySig = $payPendingSig . '|' . $payHistorySig;
 
         $cancelBase = CancellationRequest::query();
         if ($filterOutletId !== null) {
@@ -102,10 +106,22 @@ class LiveUpdatesController extends Controller
             ->selectRaw('COALESCE(MAX(check_ins_id), 0) as max_id, COUNT(*) as total')
             ->first();
 
-        $checkinSig = sprintf('%s:%s', $checkinAgg->max_id ?? 0, $checkinAgg->total ?? 0);
+        $finishedResAgg = (clone $resBase)
+            ->whereIn('reservation_status', ['completed', 'no_show'])
+            ->selectRaw('COALESCE(MAX(reservations_id), 0) as max_id, MAX(updated_at) as max_updated, COUNT(*) as total')
+            ->first();
+
+        $checkinSig = sprintf(
+            '%s:%s|%s:%s:%s',
+            $checkinAgg->max_id ?? 0,
+            $checkinAgg->total ?? 0,
+            $finishedResAgg->max_id ?? 0,
+            $finishedResAgg->max_updated ?? '',
+            $finishedResAgg->total ?? 0,
+        );
 
         $auditBase = AuditLog::query();
-        $outletAccess->scopeAudit($auditBase, $user);
+        $outletAccess->scopeAudit($auditBase, $user, $filterOutletId);
 
         $auditAgg = (clone $auditBase)
             ->selectRaw('COALESCE(MAX(audit_logs_id), 0) as max_id, COUNT(*) as total')
@@ -126,13 +142,14 @@ class LiveUpdatesController extends Controller
                 'total' => (int) ($resAgg->total ?? 0),
             ],
             'payments' => [
-                'signature' => $paySig,
+                'signature' => $payPendingSig,
                 'pending_count' => $payPendingCount,
-                'total' => (int) ($payAgg->total ?? 0),
+                'total' => $payPendingCount,
             ],
             'payments_history' => [
-                'signature' => sprintf('%s:%s', $payVerifiedCount, $payAgg->max_updated ?? ''),
+                'signature' => $payHistorySig,
                 'pending_count' => 0,
+                'total' => $payVerifiedCount,
             ],
             'reports' => [
                 'signature' => md5($resSig . '|' . $paySig),
@@ -144,7 +161,7 @@ class LiveUpdatesController extends Controller
                 'total' => (int) ($cancelAgg->total ?? 0),
             ],
             'checkins' => [
-                'signature' => md5($checkinSig . '|' . $resSig),
+                'signature' => $checkinSig,
                 'pending_count' => 0,
                 'total' => (int) ($checkinAgg->total ?? 0),
             ],

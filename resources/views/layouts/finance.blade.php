@@ -32,29 +32,33 @@
         $outletQuery = request('outlet');
         $outletParams = is_scalar($outletQuery) && ctype_digit((string) $outletQuery) ? ['outlet' => $outletQuery] : [];
         $nav = [
-            [__('portal.nav_overview'), route('finance.dashboard', $outletParams), request()->routeIs('finance.dashboard'), 'payments', null, 'layout-dashboard'],
+            [__('portal.nav_overview'), route('finance.dashboard', $outletParams), request()->routeIs('finance.dashboard'), null, null, 'layout-dashboard'],
             [__('portal.nav_payment_verification'), route('finance.payments.index', $outletParams), request()->routeIs('finance.payments.*'), 'payments', 'payments', 'shield-check'],
             [__('portal.nav_payment_history'), route('finance.history.index', $outletParams), request()->routeIs('finance.history.*'), 'payments_history', null, 'history'],
-            [__('portal.nav_finance_reports'), route('finance.reports.index', $outletParams), request()->routeIs('finance.reports.*'), 'reports', null, 'bar-chart'],
+            [__('portal.nav_finance_reports'), route('finance.reports.index', $outletParams), request()->routeIs('finance.reports.*'), null, null, 'bar-chart'],
         ];
         $liveActiveChannel = match (true) {
+            request()->routeIs('finance.profile.*') => 'profile',
+            request()->routeIs('finance.dashboard') => 'dashboard',
             request()->routeIs('finance.history.*') => 'payments_history',
             request()->routeIs('finance.reports.*') => 'reports',
             default => 'payments',
         };
+        $liveAutoRefresh = ! request()->routeIs('finance.profile.*');
         $userName = auth()->user()?->name ?? 'Finance';
         $initials = mb_strtoupper(mb_substr($userName, 0, 2));
         $today = now('Asia/Jakarta')->locale(app()->getLocale())->translatedFormat('l, d F Y');
     @endphp
 
     {{-- Top bar (Mobile) --}}
-    <div class="backend-mobile-topbar flex items-center justify-between bg-white px-4 py-3 md:hidden">
-        <div class="flex items-center gap-3">
-            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:44px;width:auto;">
+    <div class="backend-mobile-topbar flex w-full max-w-full items-center justify-between gap-2 bg-white px-4 py-2.5 md:hidden">
+        <div class="flex shrink-0 items-center">
+            <img src="{{ asset('images/dinea-logo.png') }}" alt="DINEA" style="height:36px;width:auto;max-width:none;" class="block shrink-0 object-contain">
         </div>
-        <div class="flex items-center gap-1">
+        <div class="flex shrink-0 items-center gap-1.5">
             @include('partials.lang-switcher')
-            <button id="finance-sidebar-toggle" type="button" aria-label="{{ __('portal.menu_open') }}" class="grid size-10 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
+            @include('partials.backend-user-pill', ['portalRole' => 'finance'])
+            <button id="finance-sidebar-toggle" type="button" aria-label="{{ __('portal.menu_open') }}" class="grid size-10 shrink-0 place-items-center rounded-md text-[#21265d] hover:bg-slate-100">
                 <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>
         </div>
@@ -71,14 +75,16 @@
 
             <nav class="mt-2 flex flex-col gap-1" aria-label="{{ __('portal.nav_finance') }}">
                 @foreach ($nav as [$label, $href, $active, $liveChannel, $livePending, $iconName])
-                    <a href="{{ $href }}" data-live-nav="{{ $liveChannel }}"
+                    <a href="{{ $href }}" @if($liveChannel) data-live-nav="{{ $liveChannel }}" @endif
                        class="group flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] transition-colors
                               {{ $active ? 'bg-[#eef2ff] font-semibold text-[#1e1b4b]' : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900' }}">
                         <span class="shrink-0 transition-colors {{ $active ? 'text-[#21265d]' : 'text-slate-400 group-hover:text-slate-600' }}">
                             @include('partials.backend-icon', ['name' => $iconName, 'class' => 'size-[16px]'])
                         </span>
                         <span class="leading-tight">{{ $label }}</span>
-                        <span class="live-nav-dot" data-live-dot="{{ $liveChannel }}" hidden title="{{ __('portal.new_data') }}"></span>
+                        @if ($liveChannel)
+                            <span class="live-nav-dot" data-live-dot="{{ $liveChannel }}" hidden title="{{ __('portal.new_data') }}"></span>
+                        @endif
                     </a>
                 @endforeach
             </nav>
@@ -86,7 +92,7 @@
             @include('partials.backend-sidebar-outlet')
         </aside>
 
-        <div class="min-w-0">
+        <div class="flex min-h-screen min-w-0 flex-col">
             <header class="backend-topbar hidden h-[70px] items-center justify-end gap-5 bg-white px-10 md:flex">
                 <time class="text-sm text-slate-500">{{ $today }}</time>
                 @include('partials.lang-switcher')
@@ -99,7 +105,7 @@
                 </form>
             </header>
 
-            <main class="w-full px-4 py-6 md:px-10 md:py-8">
+            <main class="w-full flex-1 px-4 py-6 md:px-10 md:py-8">
                 @if (session('success'))
                     <div class="mb-5 rounded-xl bg-[#e3f5eb] px-4 py-3 text-sm font-medium text-[#147a4f]" role="status">
                         {{ session('success') }}
@@ -113,6 +119,7 @@
 
                 @yield('content')
             </main>
+            @include('partials.site-footer')
         </div>
     </div>
 
@@ -150,7 +157,7 @@
         'liveRole' => 'finance',
         'liveEndpoint' => route('finance.live-status'),
         'liveActiveChannel' => $liveActiveChannel,
-        'liveAutoRefresh' => true,
+        'liveAutoRefresh' => $liveAutoRefresh,
     ])
     @stack('scripts')
 </body>

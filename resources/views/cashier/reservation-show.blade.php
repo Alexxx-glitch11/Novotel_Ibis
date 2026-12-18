@@ -41,7 +41,7 @@
     $isClosed = in_array($reservation->reservation_status, ['cancelled', 'no_show', 'expired'], true);
     $isNoTableEvent = $reservation->eventContent && ! $reservation->eventContent->requires_table;
     $needsTableAssignment = $reservation->tables->isEmpty() && ! $isNoTableEvent && ! $isClosed && ! $isCompleted;
-    $canAssignTables = ! $isNoTableEvent && ! $isClosed && ! $isCompleted;
+    $canAssignTables = (bool) ($canAssignTables ?? false);
     $assignedTableIds = $reservation->tables->pluck('tables_id')->map(fn ($id) => (int) $id)->all();
     $tableLabel = $reservation->tables->isNotEmpty()
         ? 'Meja ' . $reservation->tables->map(fn ($t) => $t->table_code . ($t->area ? ' • ' . $t->area->name : ''))->implode(', ')
@@ -190,15 +190,20 @@
         </section>
 
         @if ($canAssignTables)
+            @php
+                $exceedsSingleMax = (int) ($maxSingleTableCapacity ?? 0) > 0 && (int) $reservation->guest_count > (int) $maxSingleTableCapacity;
+            @endphp
             <section id="cashier-table-assign-card" class="cashier-card cashier-card-pad" style="{{ $needsTableAssignment ? 'border-color:#fcd34d;background:#fffdf7;' : '' }}">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                        <h2 class="cashier-card-title">Penetapan &amp; Penggabungan Meja</h2>
+                        <h2 class="cashier-card-title">{{ $exceedsSingleMax ? 'Penetapan & Penggabungan Meja (Rombongan)' : 'Penetapan Meja Reservasi' }}</h2>
                         <p class="cashier-card-sub mt-0.5">
-                            @if ($needsTableAssignment)
-                                Reservasi rombongan belum memiliki meja. Pilihkan otomatis (acak) atau centang beberapa meja kosong untuk digabung.
+                            @if ($needsTableAssignment && $exceedsSingleMax)
+                                Permintaan tamu melebihi kapasitas kursi meja tunggal (maks. {{ $maxSingleTableCapacity ?? 0 }} kursi). Pilihkan otomatis atau gabungkan meja kosong untuk {{ $reservation->guest_count }} tamu.
+                            @elseif ($needsTableAssignment)
+                                Reservasi ini belum memiliki nomor meja. Pilihkan otomatis atau pilih meja kosong yang sesuai untuk {{ $reservation->guest_count }} tamu.
                             @else
-                                Ubah atau gabungkan meja kosong lain bila diperlukan untuk {{ $reservation->guest_count }} tamu.
+                                Reservasi rombongan ({{ $reservation->guest_count }} tamu, melebihi batas kursi meja tunggal). Kasir dapat menyesuaikan penggabungan meja bila diperlukan.
                             @endif
                         </p>
                     </div>
@@ -290,6 +295,18 @@
                     sync();
                 })();
             </script>
+        @elseif (! $isNoTableEvent && ! $isClosed && ! $isCompleted && $reservation->tables->isNotEmpty())
+            <section class="cashier-card cashier-card-pad" style="background:#f8fafc;">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="cashier-card-title" style="font-size:14px;">Tempat Duduk Terkunci (Pilihan Pelanggan)</h2>
+                        <p class="cashier-card-sub mt-0.5">
+                            Pelanggan memilih <strong>{{ $tableLabel }}</strong>. Kasir tidak dapat mengganti tempat duduk kecuali untuk permintaan rombongan yang melebihi kapasitas maksimal 1 meja tunggal ({{ $maxSingleTableCapacity ?? 0 }} kursi).
+                        </p>
+                    </div>
+                    <span class="cashier-pill is-neutral">Terkunci</span>
+                </div>
+            </section>
         @endif
 
         <section class="cashier-card cashier-card-pad">

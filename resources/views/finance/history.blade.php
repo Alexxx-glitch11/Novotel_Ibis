@@ -3,9 +3,12 @@
 @section('title', __('finance.history_title'))
 
 @section('content')
-<div>
-    <h1 class="text-[26px] font-semibold leading-[34px] text-[#212b3b]">{{ __('finance.history_title') }}</h1>
-    <p class="mt-1 text-sm text-[#6e7a8f]">{{ __('finance.history_subtitle') }}</p>
+<div class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+        <h1 class="text-[26px] font-semibold leading-[34px] text-[#212b3b]">{{ __('finance.history_title') }}</h1>
+        <p class="mt-1 text-sm text-[#6e7a8f]">{{ __('finance.history_subtitle') }}</p>
+    </div>
+    @include('partials.period-quick-filter', ['activePeriod' => $activePeriod ?? ''])
 </div>
 
 {{-- 3 Metric Cards --}}
@@ -33,7 +36,7 @@
 <section class="mt-5 rounded-2xl border border-[#e0e5f0] bg-white p-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-lg font-semibold text-[#212b3b]">{{ __('finance.all_decisions') }}</h2>
-        <a href="{{ route('finance.history.export', request()->only('q', 'from', 'to', 'status', 'outlet')) }}" class="inline-flex h-9 items-center rounded-lg border border-[#dfe4ef] bg-white px-4 text-xs font-semibold text-[#21265d] hover:bg-[#f6f8fc]">{{ __('finance.export_history') }}</a>
+        <a href="{{ route('finance.history.export', request()->only('q', 'from', 'to', 'period', 'status', 'outlet')) }}" class="inline-flex h-9 items-center rounded-lg border border-[#dfe4ef] bg-white px-4 text-xs font-semibold text-[#21265d] hover:bg-[#f6f8fc]">{{ __('finance.export_history') }}</a>
     </div>
 
     <form method="GET" action="{{ route('finance.history.index') }}" class="mt-4 grid gap-3 rounded-xl bg-[#f8f9fc] p-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.6fr)_minmax(140px,1fr)_minmax(140px,1fr)_minmax(150px,1fr)_minmax(145px,1fr)_auto] xl:items-end">

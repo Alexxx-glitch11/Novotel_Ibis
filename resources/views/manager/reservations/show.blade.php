@@ -20,7 +20,7 @@
             : '—';
     @endphp
 
-    <div class="mx-auto max-w-6xl space-y-5">
+    <div class="w-full space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <a href="{{ route('manager.reservations.index') }}" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#21265d] shadow-xs transition hover:bg-slate-50">
                 ← {{ __('manager.back_to_reservations') }}
@@ -46,7 +46,7 @@
                         <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
                     </svg>
                     <input type="text" name="lookup" id="mr-lookup" autocomplete="off" required
-                           placeholder="{{ $isEn ? 'Paste QR token or reservation code (e.g. RRMS-NOVFE-...)' : 'Tempel token QR atau ketik kode reservasi (mis. RRMS-NOVFE-...)' }}"
+                           placeholder="{{ $isEn ? 'Paste QR token or reservation code (e.g. RRMS-FE-161226-...)' : 'Tempel token QR atau ketik kode reservasi (mis. RRMS-FE-161226-...)' }}"
                            class="w-full rounded-lg border border-slate-200 bg-[#f6f8fc] py-2 pl-10 pr-3 text-sm text-slate-700 placeholder:text-slate-400 focus:border-[#201f5c] focus:bg-white focus:outline-none">
                 </div>
                 <button type="submit" class="rounded-lg bg-[#201f5c] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#151442]">
@@ -58,7 +58,10 @@
                 <video id="mr-video" class="block aspect-[4/3] w-full bg-slate-950 object-cover" playsinline muted autoplay></video>
                 <div class="flex items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-xs">
                     <span id="mr-camera-status">{{ $isEn ? 'Point camera at reservation QR…' : 'Arahkan kamera ke QR reservasi…' }}</span>
-                    <button type="button" id="mr-scan-stop" class="rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white">Stop</button>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="mr-scan-flip" class="rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white">Balik</button>
+                        <button type="button" id="mr-scan-stop" class="rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white">Stop</button>
+                    </div>
                 </div>
             </div>
         </section>
@@ -239,6 +242,11 @@
             stop();
             return;
         }
+        if (e.target.closest?.('#mr-scan-flip')) {
+            const v = el('mr-video');
+            if (v) v.style.transform = v.style.transform === 'scaleX(-1)' ? 'none' : 'scaleX(-1)';
+            return;
+        }
         if (e.target.closest?.('#mr-qr-file-btn')) {
             el('mr-qr-file')?.click();
             return;
@@ -257,7 +265,11 @@
         }
         try {
             stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-            video.srcObject = stream; await video.play();
+            video.srcObject = stream;
+            const tr = stream.getVideoTracks()[0];
+            const st = tr?.getSettings ? tr.getSettings() : {};
+            video.style.transform = st.facingMode === 'environment' ? 'none' : 'scaleX(-1)';
+            await video.play();
         } catch (err) {
             status.textContent = 'Kamera tidak dapat diakses (' + (err.message || err.name) + '). Gunakan Foto QR atau masukkan kode manual.';
             return;

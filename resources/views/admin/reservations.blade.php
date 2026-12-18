@@ -70,9 +70,12 @@
         <h1>Reservasi</h1>
         <p>Satu halaman untuk mencari reservasi, memindai QR, mengekspor laporan, dan melihat detail lengkap.</p>
     </header>
-    <a href="{{ route('admin.reservations.export', request()->query()) }}" class="admin-button admin-outline shrink-0">
-        Ekspor CSV
-    </a>
+    <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+        @include('partials.period-quick-filter', ['activePeriod' => $activePeriod ?? ''])
+        <a href="{{ route('admin.reservations.export', request()->query()) }}" class="admin-button admin-outline shrink-0">
+            Ekspor CSV
+        </a>
+    </div>
 </div>
 
 <div class="admin-metrics">
@@ -86,7 +89,7 @@
     <p class="ar-eyebrow">Pindai QR atau kode reservasi</p>
     <form method="GET" action="{{ route('admin.reservations.index') }}" id="ar-lookup-form" class="ar-bar-grid">
         @if ($outletId)<input type="hidden" name="outlet" value="{{ $outletId }}">@endif
-        <input type="text" name="lookup" id="ar-lookup" class="ar-input" style="flex:1 1 320px" placeholder="Tempel token QR atau ketik kode reservasi (mis. RRMS-NOVFE-2011-7K9M4X)" autocomplete="off" required>
+        <input type="text" name="lookup" id="ar-lookup" class="ar-input" style="flex:1 1 320px" placeholder="Tempel token QR atau ketik kode reservasi (mis. RRMS-FE-161226-7K9M4X)" autocomplete="off" required>
         <button type="submit" class="admin-button admin-primary">Buka detail</button>
         <button type="button" id="ar-scan-btn" class="admin-button">Pindai QR ▦</button>
         <button type="button" id="ar-qr-file-btn" class="admin-button">Foto QR</button>
@@ -94,7 +97,13 @@
     </form>
     <div id="ar-camera" class="ar-camera" hidden>
         <video id="ar-video" playsinline muted autoplay></video>
-        <div class="ar-camera-bar"><span id="ar-camera-status">Arahkan kamera ke QR reservasi…</span><button type="button" id="ar-scan-stop" class="admin-button" style="min-height:28px;padding:3px 10px">Stop</button></div>
+        <div class="ar-camera-bar">
+            <span id="ar-camera-status">Arahkan kamera ke QR reservasi…</span>
+            <div style="display:flex;gap:6px;">
+                <button type="button" id="ar-scan-flip" class="admin-button" style="min-height:28px;padding:3px 10px">Balik</button>
+                <button type="button" id="ar-scan-stop" class="admin-button" style="min-height:28px;padding:3px 10px">Stop</button>
+            </div>
+        </div>
     </div>
 
     <form method="GET" action="{{ route('admin.reservations.index') }}" class="ar-bar-grid" style="margin-top:16px;padding-top:14px;border-top:1px solid #e0e5f0">
@@ -213,6 +222,11 @@
             stop();
             return;
         }
+        if (e.target.closest?.('#ar-scan-flip')) {
+            const v = el('ar-video');
+            if (v) v.style.transform = v.style.transform === 'scaleX(-1)' ? 'none' : 'scaleX(-1)';
+            return;
+        }
         if (e.target.closest?.('#ar-qr-file-btn')) {
             el('ar-qr-file')?.click();
             return;
@@ -231,7 +245,11 @@
         }
         try {
             stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-            video.srcObject = stream; await video.play();
+            video.srcObject = stream;
+            const tr = stream.getVideoTracks()[0];
+            const st = tr?.getSettings ? tr.getSettings() : {};
+            video.style.transform = st.facingMode === 'environment' ? 'none' : 'scaleX(-1)';
+            await video.play();
         } catch (err) {
             status.textContent = 'Kamera tidak dapat diakses (' + (err.message || err.name) + '). Gunakan Foto QR atau masukkan kode manual.';
             return;

@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
 use App\Models\Area;
+use App\Models\AuditLog;
+use App\Services\OutletAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use App\Services\OutletAccess;
 
 class FloorPlanController extends Controller
 {
@@ -24,22 +26,47 @@ class FloorPlanController extends Controller
             'floor_plan.uploaded' => __('manager.v_fp_uploaded'),
         ]);
 
-        if ($area->floor_plan_path) {
-            Storage::disk('public')->delete($area->floor_plan_path);
-        }
-
+        $oldPath = $area->floor_plan_path;
         $path = $request->file('floor_plan')->store('floor-plans', 'public');
-        $area->update(['floor_plan_path' => $path]);
+        DB::transaction(function () use ($area, $path, $oldPath, $request): void {
+            $area->update(['floor_plan_path' => $path]);
+            AuditLog::create([
+                'users_id' => $request->user()?->users_id,
+                'action' => 'area_floorplan_updated',
+                'entity_type' => 'area',
+                'entity_id' => (int) $area->areas_id,
+                'old_values' => ['floor_plan_path' => $oldPath],
+                'new_values' => ['floor_plan_path' => $path],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+        });
+        if ($oldPath && $oldPath !== $path) {
+            Storage::disk('public')->delete($oldPath);
+        }
 
         return $this->backTo($area)->with('success', __('manager.fp_uploaded'));
     }
 
-    public function destroy(Area $area): RedirectResponse
+    public function destroy(Request $request, Area $area): RedirectResponse
     {
-        app(OutletAccess::class)->assertCanAccess(request()->user(), (int) $area->outlets_id);
-        if ($area->floor_plan_path) {
-            Storage::disk('public')->delete($area->floor_plan_path);
-            $area->update(['floor_plan_path' => null]);
+        app(OutletAccess::class)->assertCanAccess($request->user(), (int) $area->outlets_id);
+        $oldPath = $area->floor_plan_path;
+        if ($oldPath) {
+            DB::transaction(function () use ($area, $oldPath, $request): void {
+                $area->update(['floor_plan_path' => null]);
+                AuditLog::create([
+                    'users_id' => $request->user()?->users_id,
+                    'action' => 'area_floorplan_deleted',
+                    'entity_type' => 'area',
+                    'entity_id' => (int) $area->areas_id,
+                    'old_values' => ['floor_plan_path' => $oldPath],
+                    'new_values' => null,
+                    'ip_address' => $request->ip(),
+                    'user_agent' => $request->userAgent(),
+                ]);
+            });
+            Storage::disk('public')->delete($oldPath);
         }
 
         return $this->backTo($area)->with('success', __('manager.fp_deleted'));

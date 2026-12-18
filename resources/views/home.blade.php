@@ -55,9 +55,11 @@
     @endphp
 
     @push('styles')
-        @if (isset($heroSlideItems[0]) && ($heroSlideItems[0]['media_type'] ?? 'image') === 'image')
-            <link rel="preload" as="image" href="{{ $heroSlideItems[0]['url'] }}" fetchpriority="high">
-        @endif
+        @foreach ($heroSlideItems as $preloadSlide)
+            @if (($preloadSlide['media_type'] ?? 'image') === 'image')
+                <link rel="preload" as="image" href="{{ $preloadSlide['url'] }}" @if ($loop->first) fetchpriority="high" @endif>
+            @endif
+        @endforeach
         <style>
             /* Desain asli Hero: tidak tertarik di desktop & proporsional di semua ukuran device */
             #hero {
@@ -412,8 +414,15 @@
                                autoplay muted loop playsinline preload="{{ $loop->first ? 'auto' : 'metadata' }}"></video>
                     </div>
                 @else
-                    <div class="flex-none basis-full bg-cover bg-center"
-                         @if ($loop->first) style="background-image: url('{{ $slideItem['url'] }}')" @else data-bg="{{ $slideItem['url'] }}" @endif></div>
+                    <div class="relative h-full flex-none basis-full overflow-hidden">
+                        <img src="{{ $slideItem['url'] }}"
+                             alt=""
+                             aria-hidden="true"
+                             loading="eager"
+                             decoding="async"
+                             @if ($loop->first) fetchpriority="high" @endif
+                             class="block h-full w-full object-cover object-center select-none">
+                    </div>
                 @endif
             @endforeach
         </div>

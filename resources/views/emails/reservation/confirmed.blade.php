@@ -1,9 +1,13 @@
 @extends('emails.reservation.layout')
 
-@section('title', 'Reservasi terkonfirmasi')
-@section('heading', 'Reservasi Anda terkonfirmasi')
+@section('title', 'Konfirmasi Reservasi')
+@section('heading', 'Reservasi Anda Telah Terkonfirmasi')
 
 @section('body')
-    <p style="margin:0 0 12px;">Pembayaran Anda telah <strong>dikonfirmasi oleh Finance</strong>. Meja Anda resmi dipesan dan tidak akan dilepas.</p>
-    <p style="margin:0;color:#6b7280;font-size:13px;">Tunjukkan kode QR reservasi kepada Kasir saat kedatangan. QR dapat dilihat dan diunduh dari halaman reservasi Anda.</p>
+    @if ((float) $reservation->grand_total > 0)
+        <p style="margin:0 0 12px;">Dengan senang hati kami informasikan bahwa pembayaran Anda telah <strong>diverifikasi oleh tim Finance</strong>. Reservasi dan meja Anda kini telah resmi terkonfirmasi.</p>
+    @else
+        <p style="margin:0 0 12px;">Dengan senang hati kami informasikan bahwa reservasi Anda di <strong>{{ $outlet->name }}</strong> telah <strong>resmi terkonfirmasi</strong>.</p>
+    @endif
+    <p style="margin:0;color:#64748b;font-size:13px;">Mohon berkenan menunjukkan kode QR reservasi (terlampir atau melalui halaman reservasi) kepada petugas Kasir saat kedatangan untuk proses check-in.</p>
 @endsection

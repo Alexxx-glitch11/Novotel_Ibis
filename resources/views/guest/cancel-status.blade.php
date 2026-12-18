@@ -6,7 +6,8 @@
 @php
     $s   = $cancellation->status;   // pending | approved | rejected
     $loc = app()->getLocale();
-    $fmt = fn ($d) => $d->copy()->locale($loc)->translatedFormat('j M Y') . ', ' . $d->format('H.i') . ' WIB';
+    $tz  = config('reservation.timezone', 'Asia/Jakarta');
+    $fmt = fn ($d) => $d->copy()->timezone($tz)->locale($loc)->translatedFormat('j M Y') . ', ' . $d->copy()->timezone($tz)->format('H.i') . ' WIB';
 
     $reqCode  = 'CXL-' . $cancellation->created_at->format('Ymd') . '-' . str_pad((string) $cancellation->cancellation_requests_id, 3, '0', STR_PAD_LEFT);
     $reviewed = $cancellation->reviewed_at ? $fmt($cancellation->reviewed_at) : '—';

@@ -177,9 +177,12 @@ class ReservationSettings
             ->whereNotNull('proof_file_path')
             ->where('proof_file_path', '!=', '')
             ->whereIn('payment_status', ['paid', 'rejected'])
-            ->whereRaw('COALESCE(proof_uploaded_at, verified_at, updated_at, created_at) < ?', [$cutoff->format('Y-m-d H:i:s')])
-            ->chunkById(100, function ($rows) use (&$pruned): void {
+            ->chunkById(100, function ($rows) use ($cutoff, &$pruned): void {
                 foreach ($rows as $payment) {
+                    $refDate = $payment->proof_uploaded_at ?? $payment->verified_at ?? $payment->updated_at ?? $payment->created_at;
+                    if (! $refDate || ! $refDate->lt($cutoff)) {
+                        continue;
+                    }
                     $path = (string) $payment->proof_file_path;
                     if ($path !== '' && Storage::disk('local')->exists($path)) {
                         Storage::disk('local')->delete($path);

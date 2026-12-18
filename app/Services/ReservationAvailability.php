@@ -35,6 +35,43 @@ class ReservationAvailability
     }
 
     /**
+     * Kasir tidak boleh mengganti tempat duduk yang sudah dipilih pelanggan,
+     * kecuali reservasi rombongan yang melebihi kapasitas maksimal 1 meja tunggal
+     * (belum ditetapkan meja, kapasitas meja saat ini kurang, atau guest_count > maxSingle).
+     */
+    public function canCashierAssignTables(Reservation $reservation): bool
+    {
+        if (in_array($reservation->reservation_status, ['cancelled', 'completed', 'no_show', 'expired'], true)) {
+            return false;
+        }
+
+        $reservation->loadMissing(['tables', 'eventContent']);
+
+        if ($reservation->eventContent && (
+            ! $reservation->eventContent->requires_table
+            || $reservation->eventContent->allows_seat_booking
+            || $reservation->eventContent->uses_custom_layout
+        )) {
+            return false;
+        }
+
+        $assignedCount = $reservation->tables->count();
+        $assignedCapacity = (int) $reservation->tables->sum('capacity');
+        $guestCount = (int) $reservation->guest_count;
+        $maxSingle = $this->maxSingleTableCapacity((int) $reservation->outlets_id);
+
+        if ($assignedCount === 0) {
+            return true;
+        }
+
+        if ($assignedCapacity < $guestCount) {
+            return true;
+        }
+
+        return $maxSingle > 0 && $guestCount > $maxSingle;
+    }
+
+    /**
      * Return active tables that can seat the party in a single table and have no
      * overlapping reservation or unexpired hold for the requested time slot.
      */
@@ -201,8 +238,7 @@ class ReservationAvailability
         string $endTime,
         ?int $ignoreReservationId = null,
     ): int {
-        // Seats already confirmed/checked-in
-        $confirmedQuery = DB::table('reservation_tables')
+        $confirmedRows = DB::table('reservation_tables')
             ->join('reservations', 'reservations.reservations_id', '=', 'reservation_tables.reservations_id')
             ->where('reservation_tables.tables_id', $tableId)
             ->whereDate('reservations.reservation_date', $date)
@@ -211,21 +247,31 @@ class ReservationAvailability
             ->where(fn ($q) => $this->holdingStatus($q, 'reservations.'));
 
         if ($ignoreReservationId !== null) {
-            $confirmedQuery->where('reservations.reservations_id', '<>', $ignoreReservationId);
+            $confirmedRows->where('reservations.reservations_id', '<>', $ignoreReservationId);
         }
 
-        $bookedConfirmed = (int) $confirmedQuery->sum('reservation_tables.booked_seats');
+        // Whole-table booking (booked_seats = 0) occupies the entire table capacity
+        if ((clone $confirmedRows)->where('reservation_tables.booked_seats', '<=', 0)->exists()) {
+            return 0;
+        }
+
+        $bookedConfirmed = (int) $confirmedRows->sum('reservation_tables.booked_seats');
 
         // Seats held (in-progress booking flow)
-        $bookedHeld = (int) DB::table('reservation_hold_items')
+        $heldRows = DB::table('reservation_hold_items')
             ->join('reservation_holds', 'reservation_holds.reservation_holds_id', '=', 'reservation_hold_items.reservation_holds_id')
             ->where('reservation_hold_items.tables_id', $tableId)
             ->whereDate('reservation_holds.reservation_date', $date)
             ->where('reservation_holds.status', 'active')
             ->where('reservation_holds.expires_at', '>', now())
             ->where('reservation_holds.start_time', '<', $endTime)
-            ->where('reservation_holds.end_time', '>', $startTime)
-            ->sum('reservation_hold_items.booked_seats');
+            ->where('reservation_holds.end_time', '>', $startTime);
+
+        if ((clone $heldRows)->where('reservation_hold_items.booked_seats', '<=', 0)->exists()) {
+            return 0;
+        }
+
+        $bookedHeld = (int) $heldRows->sum('reservation_hold_items.booked_seats');
 
         return max(0, $tableCapacity - $bookedConfirmed - $bookedHeld);
     }
@@ -242,6 +288,7 @@ class ReservationAvailability
         string $endTime,
         ?int $ignoreReservationId = null,
         ?int $customEventId = null,
+        bool $includeFull = false,
     ): \Illuminate\Support\Collection {
         if ($customEventId !== null) {
             $tables = Table::query()
@@ -265,7 +312,7 @@ class ReservationAvailability
                 ->get();
         }
 
-        return $tables->map(function (Table $table) use ($date, $startTime, $endTime, $ignoreReservationId): Table {
+        $mapped = $tables->map(function (Table $table) use ($date, $startTime, $endTime, $ignoreReservationId): Table {
             $remaining = $this->remainingSeatsForTable(
                 (int) $table->tables_id,
                 (int) $table->capacity,
@@ -277,7 +324,11 @@ class ReservationAvailability
             $table->setAttribute('remaining_seats', $remaining);
 
             return $table;
-        })->filter(fn (Table $t) => (int) $t->remaining_seats > 0)->values();
+        });
+
+        return $includeFull
+            ? $mapped->values()
+            : $mapped->filter(fn (Table $t) => (int) $t->remaining_seats > 0)->values();
     }
 
     /**
@@ -318,7 +369,19 @@ class ReservationAvailability
     {
         $attachedTables = $reservation->tables()->get();
         if ($attachedTables->isEmpty()) {
-            return true;
+            $reservation->loadMissing('eventContent');
+            if ($reservation->eventContent && ! $reservation->eventContent->requires_table) {
+                return true;
+            }
+            $groupCap = $this->groupSeatCapacity(
+                (int) $reservation->outlets_id,
+                $reservation->reservation_date->toDateString(),
+                (string) $reservation->start_time,
+                (string) $reservation->end_time,
+                (int) $reservation->reservations_id,
+            );
+
+            return $groupCap['outlet_free_seats'] >= (int) $reservation->guest_count;
         }
 
         $tableIds = $attachedTables->pluck('tables_id')->map(fn ($id) => (int) $id)->all();
